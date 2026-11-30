@@ -25,10 +25,11 @@ everything else from your distro's package manager where it can, installs a
 example. Plug in your dongle, `sudo systemctl start fmdx-sdr`, open
 `http://<that machine>:8073`. Safe to re-run to upgrade in place.
 
-**Windows**: see [`windows/BUILD.md`](windows/BUILD.md) to build the installer
-yourself — it bundles a portable Python and every native dependency, cross-compiled
-from the exact same upstream source as the Linux build, nothing prebuilt from
-elsewhere.
+**Windows**: grab `fmdx-sdr-installer.exe` from the
+[latest release](https://github.com/fjaiv/fmdx-sdr/releases/latest), or build your
+own with [`windows/BUILD.md`](windows/BUILD.md) — it bundles a portable Python and
+every native dependency, cross-compiled from the exact same upstream source as the
+Linux build, nothing prebuilt from elsewhere.
 
 **No hardware yet?** Set `source = "synthetic"` in `config.toml` for a fake band to
 try the whole UI against.
