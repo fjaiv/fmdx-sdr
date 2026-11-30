@@ -1,0 +1,118 @@
+# fmdx-sdr configuration. Copy to config.toml and edit.
+
+[server]
+host = "0.0.0.0"
+port = 8073
+title = "FM DX SDR"
+# Admin unlocks band scan, gain, tuning lock and log clearing. Leave empty to disable admin.
+admin_password = ""
+max_listeners = 25
+chat = true
+
+[receiver]
+# "soapy" for hardware, "file" to loop an IQ recording, "synthetic" for a no-hardware demo
+source = "soapy"
+device = "driver=rtlsdr"          # SoapySDR args, e.g. "driver=rtlsdr,serial=00000001" or "driver=airspy"
+                                   # (Airspy R2/Mini support is new and not yet verified against real hardware)
+sample_rate = 2400000             # must be a multiple of 240000 (2400000, 1920000, 960000)
+gain = "auto"                     # or a number in dB, e.g. 33.8
+ppm = 0
+start_freq_mhz = 101.5
+start_mode = "wfm"
+fft_size = 2048
+# Tuning range. An R820T dongle can't receive below 24 MHz (there the driver switches to direct sampling,
+# which needs an RTL-SDR Blog V3 or a modified dongle). Lower this if you add an upconverter.
+# min_freq_mhz = 24
+# max_freq_mhz = 1766
+# When an HD station 200 kHz away puts its digital sideband over half of the tuned channel, use only
+# the clean half (shown as "HD-adj" in the meter row).
+hd_adjacent_filter = true
+hd_sideband_cancel = true         # ...and decode and subtract that sideband once locked (~10% of a core)
+# Stereo blend: fade towards mono as the stereo channel gets noisy (estimated L-R audio SNR, dB)
+stereo_blend = true
+blend_stereo_db = 45              # full stereo at or above (about 28 dB CNR)
+blend_mono_db = 0                 # full mono at or below: 0 keeps a little stereo even on weak signals
+# RTL-SDR (R820T) spur: strong stations below the sampled window fold back mirrored about
+# centre + spur_axis_hz. Tuning picks a centre that keeps those mirrors off the channel. 0 = off
+# (the default unless device is an rtlsdr -- other tuners don't have this particular spur).
+# spur_axis_hz = -1230000
+# Re-run the gain optimizer when someone opens the page, unless it ran within this many minutes.
+# 0 = on every page load, -1 = never (the Optimize button still works).
+optimize_on_load_minutes = 30
+# Extra SoapySDR device settings, e.g. bias tee on an RTL-SDR Blog V3/V4:
+# settings = { biastee = "true" }
+
+# For source = "file":
+# file = "recordings/fm.cu8"
+# file_format = "cu8"             # cu8 (rtl_sdr), cs16 or cf32
+# file_center = 101500000
+
+[rds]
+redsea = "redsea"                 # path to the redsea binary
+# args = ["-i", "mpx", "-r", "240000", "-p", "-E", "-u"]   # default; drop "-i mpx" for redsea < 1.0
+
+[location]
+# Your receive location. Needed for transmitter lookups, distance and bearing.
+lat = 0.0
+lon = 0.0
+name = ""                         # shown in the header, e.g. "Southeast Michigan"
+
+[dx]
+db_path = "data/fmdx.sqlite"
+fmdx_db = true                    # transmitter + PI data from maps.fmdx.org (covers Canada too)
+fcc_db = true                     # US/Canadian/Mexican records from the FCC FM Query
+fcc_radius_km = 475
+refresh_days = 7
+formats = true                    # station formats (Country, Classic hits...) from Wikipedia's station lists
+band = "na"                       # "na" 87.9-107.9 / 200 kHz, "eu" 87.5-108 / 100 kHz, "jp"
+scan_threshold_db = 8.0           # channels below this SNR are skipped by the band scan
+scan_dwell_s = 8.0                # max time spent waiting for PI + PS on each channel
+
+[policy]
+tune = "open"                     # "open": any listener can tune; "admin": only admin
+
+[audio]
+opus_bitrate = 96000
+
+[hd]
+# HD Radio (NRSC-5) decoding on WFM stations. Uses roughly a quarter of one CPU core.
+enabled = true
+
+[idle_scan]
+# While nobody is connected, sweep the band channel by channel and log whatever RDS or HD identifies.
+# Stops as soon as someone connects and returns to their last frequency.
+enabled = true
+idle_minutes = 5            # wait this long after the last listener leaves
+dwell_s = 5                 # time on each channel
+max_dwell_s = 10            # ...longer while RDS or HD is still half-decoded
+
+[calibration]
+# Frequency (ppm) correction, measured against a carrier with an exact frequency (here: NWS 162.450).
+enabled = true
+freq_mhz = 162.45
+every_minutes = 60          # how often to recalibrate
+warmup_minutes = 10         # after the service starts, let the tuner warm up first
+only_when_idle = true       # the tuner is shared: wait until nobody is connected...
+max_overdue_hours = 6       # ...unless the last calibration is older than this
+max_ppm = 150               # search this far (ppm) from freq_mhz for the carrier
+
+[nearby]
+# Possible stations listed for the tuned FM channel
+radius_mi = 200
+max = 30
+
+[propagation]
+# Tropo and Sporadic-E indicator. Tropo: long 2 m APRS paths (vhf.dxview.org). Es: FMLIST's live FM Es
+# log ticker and DX cluster spots on 6 m / 4 m / 2 m tagged Es (DXHeat); the North American MUF is
+# estimated from those paths.
+enabled = true
+proven_mi = 100             # an Es path with an end within this distance: "proven" (FM log) or "potential" (other bands)
+domain = ""                 # identifies this receiver to FMLIST (your site's name or domain); default: server title
+tropo_min_km = 400          # 2 m APRS paths shorter than this are everyday line of sight, not tropo
+tropo_near_km = 250         # and a path must pass this close to count for here
+tropo_local_min_km = 150    # shorter paths count too ("local") when one end is within proven_mi of here
+
+[antenna]
+# Directional antenna. Its heading is set in the admin box, or posted by a mast sensor:
+#   curl -X POST -d heading=225 -d password=ADMIN_PASSWORD http://<receiver>:8073/api/antenna
+beamwidth_deg = 60          # stations within half of this either side count as "in the beam"

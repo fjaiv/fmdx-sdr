@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FM DX SDR</title>
+<link rel="stylesheet" href="/static/vendor/leaflet.css">
+<link rel="stylesheet" href="/static/style.css">
+<script>
+// Compact layout for phones and tablets (or any narrow window), before the first paint.
+// The Compact/Full button overrides it, remembered per browser.
+(function () {
+  var ua = navigator.userAgent, pref = null;
+  var mobile = /Mobi|Android|iPhone|iPod|iPad|Silk|Kindle|Opera Mini/i.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua));
+  try { pref = localStorage.getItem("layout"); } catch (e) {}
+  window.fmdxLayout = function () {
+    var on = pref ? pref === "compact" : innerWidth <= 760 || (mobile && innerWidth < 1000);
+    document.documentElement.classList.toggle("compact", on);
+    return on;
+  };
+  window.fmdxSetLayout = function (v) { pref = v; try { localStorage.setItem("layout", v); } catch (e) {} return fmdxLayout(); };
+  fmdxLayout();
+  addEventListener("resize", fmdxLayout);
+})();
+</script>
+</head>
+<body>
+<header class="topbar">
+  <h1 id="title">FM DX SDR</h1>
+  <span id="qth" class="muted" title="Receiver location"></span>
+  <span id="antTop" class="pill" title="Directional antenna heading" hidden></span>
+  <span class="spacer"></span>
+  <span id="conn" class="pill off">Connecting</span>
+  <span id="listeners" class="muted"></span>
+  <button id="layoutBtn" class="ghost" type="button" title="Switch between the compact (phone) and full layout"></button>
+  <span id="lockstate" class="pill" hidden>Tuning locked</span>
+  <button id="adminBtn" class="ghost" hidden>Admin</button>
+  <a id="aboutLink" class="ghost button" href="/about" title="About this receiver: hardware, software, credits">About</a>
+</header>
+
+<main>
+  <!-- the display window -->
+  <section class="window" aria-label="Tuner display">
+    <div class="glare" aria-hidden="true"></div>
+
+    <div class="piblock">
+      <div class="seg14 pi"><span class="ghost" aria-hidden="true">~~~~</span><span id="pi"></span></div>
+      <span id="call" class="call"></span>
+      <span id="dist" class="dist" title="Great-circle (air) distance from the receiver"></span>
+      <span id="pty" class="pty"></span>
+    </div>
+
+    <div class="freqblock">
+      <div class="seg7 big" aria-live="polite">
+        <span class="ghost" aria-hidden="true">8888.888</span>
+        <span id="freq">---.---</span>
+      </div>
+      <div class="units"><span id="unit">MHz</span><span id="modeLabel">WFM</span></div>
+    </div>
+
+    <div class="psblock">
+      <div class="seg14 ps">
+        <span class="ghost" aria-hidden="true">~~~~~~~~</span>
+        <span id="ps"></span>
+      </div>
+      <div class="ann">
+        <span id="annSt" class="stind" title="Stereo: the arcs show how much stereo is mixed in (it blends towards mono as the signal gets noisy, to cut hiss)"><i></i><i></i><i></i><i></i><i></i>STEREO<i></i><i></i><i></i><i></i><i></i></span><span id="annTp">TP</span><span id="annTa">TA</span>
+        <span id="annMs">MUSIC</span><span id="annRds">RDS</span><span id="annHd">HD</span><span id="annSca" title="SCA subcarrier detected">SCA</span>
+      </div>
+    </div>
+
+    <div class="rt" id="rt"></div>
+
+    <div class="meterrow">
+      <svg id="smeter" class="smeter" viewBox="14 2 132 84" role="img" aria-label="Signal-to-noise meter"
+        title="Signal-to-noise: the power in the tuned bandwidth above the noise floor around it, 0 to 60 dB."></svg>
+      <div class="readout">
+        <div><b id="snr">--</b> dB SNR</div>
+        <div><span id="level">--</span> dBFS <span class="sep"></span> BLER <span id="bler">--</span></div>
+        <div id="noiseRead" title="Noise floor: the noise power across the tuned bandwidth, in the same dBFS as the signal level (level minus noise = SNR). Compared with this tuner&#39;s usual floor over the last 15 minutes at this gain.">Noise <span id="noise">--</span> dBFS <span id="noiseRel" class="noiserel"></span></div>
+        <div class="xtra"><span id="hdadjRead" hidden><span id="hdadj" class="hdadj"></span></span><span id="duRead" hidden>D/U <span id="du">--</span> dB</span></div>
+      </div>
+    </div>
+
+    <div class="prop" id="prop" hidden>
+      <canvas id="radar" width="112" height="112" role="img" aria-label="Propagation radar"
+        title="Lines point where the band is open and reach as far as DX would come from. Rings: 250, 500, 1000 mi. Blue: tropo, solid for long 2 m paths passing near you, dashed for shorter paths from your area. Red: Sporadic E, solid where FM has been logged with an end near you (proven), dashed for Es paths from your area (potential), dotted for FM-capable clouds in reach, faint below FM. Amber: antenna beam. Hover a line for its distance."></canvas>
+      <div class="proptext">
+        <div id="propTropo" class="propline"></div>
+        <div class="propline esrow"><span id="propEs" class="propline"></span><button id="esBell" class="bell" type="button" aria-pressed="false"></button></div>
+        <div id="propSrc" class="propsrc"></div>
+      </div>
+    </div>
+
+    <div class="tx" id="tx">
+      <div id="txMain" class="txmain">Waiting for a PI code</div>
+      <div id="txSub" class="txsub"></div>
+      <div class="compass" aria-hidden="true" title="Teal: station direction. Amber: antenna heading">
+        <i id="antNeedle" class="ant"></i><i id="needle"></i><i id="hoverNeedle"></i></div>
+    </div>
+
+    <div class="cands" id="cands" aria-label="Possible stations on this frequency"></div>
+
+    <div class="af" id="af"></div>
+  </section>
+
+  <!-- controls -->
+  <section class="controls">
+    <button id="play" class="primary">Start audio</button>
+
+    <div class="group" role="group" aria-label="Tuning">
+      <button id="down" title="Step down (←)">−</button>
+      <input id="freqIn" inputmode="decimal" placeholder="MHz" aria-label="Frequency in MHz">
+      <button id="up" title="Step up (→)">+</button>
+      <select id="step" aria-label="Step">
+        <option value="200000">200 kHz</option><option value="100000">100 kHz</option>
+        <option value="50000">50 kHz</option><option value="25000">25 kHz</option>
+        <option value="12500">12.5 kHz</option><option value="5000">5 kHz</option>
+        <option value="1000">1 kHz</option>
+      </select>
+    </div>
+
+    <div class="group modes" role="group" aria-label="Mode" id="modes"></div>
+    <label>Filter <select id="bw"></select></label>
+    <label class="check"><input type="checkbox" id="mono"> Force mono</label>
+    <label id="scaLabel" title="SCA: extra programmes on subcarriers (reading services, background music, data). Changes the audio for every listener." hidden>Audio <select id="sca">
+      <option value="">Main</option><option value="67000">SCA 67 kHz</option><option value="92000">SCA 92 kHz</option></select></label>
+    <label class="check" id="hdadjLabel" title="When an HD station 200 kHz away puts its digital sideband over half of this channel, use only the clean half. Clearer, but more distorted. Changes the audio for every listener."><input type="checkbox" id="hdadjOn"> HD-adj filter</label>
+    <label class="check" id="cccLabel" title="Co-channel canceller: removes the strongest station on this channel so the weaker one underneath can be heard and its RDS decoded. Works when the two are roughly 3 to 20 dB apart; changes the audio for every listener."><input type="checkbox" id="ccc"> Co-channel canceller</label>
+    <label id="cccDepthLabel" title="How much of the strong station to remove. 100% removes it completely; lower leaves some of it mixed in with the weaker one. Above 100% over-subtracts, which can help if its strength is underestimated." hidden>Strength <input type="range" id="cccDepth" min="0" max="125" step="5" value="100"> <span id="cccDepthVal">100%</span></label>
+    <div class="gainctl">
+      <label title="RF gain: changes the tuner for every listener">Gain <select id="gain"></select></label>
+      <button id="optBtn" title="Step through the gains and pick the highest that doesn't overload the tuner on this channel: no intermod landing here, no saturation (about 15 s; audio will be rough meanwhile, for everyone)">Optimize</button>
+    </div>
+
+  </section>
+
+  <!-- HD Radio -->
+  <section class="hdbox" id="hdbox" aria-label="HD Radio" hidden>
+    <div class="hdart"><img id="hdArt" alt="" hidden><img id="hdLogo" alt="" hidden></div>
+    <div class="hdmain">
+      <div class="hdtop">
+        <b id="hdName"></b><span id="hdSlogan" class="muted"></span>
+        <span class="spacer"></span>
+        <span id="hdSig" class="muted small"></span>
+      </div>
+      <div class="group hdprogs" role="group" aria-label="Audio program" id="hdProgs"></div>
+      <div id="hdNow" class="hdnow"></div>
+      <div id="hdMsg" class="muted small"></div>
+    </div>
+  </section>
+
+  <!-- everything RDS -->
+  <details class="rdsbox" id="rdsBox" hidden>
+    <summary>RDS details</summary>
+    <dl id="rdsList" class="rdslist"></dl>
+  </details>
+
+  <!-- everything HD Radio: station data, services, traffic and weather maps -->
+  <details class="rdsbox" id="hdDetails" hidden>
+    <summary>HD details</summary>
+    <dl id="hdList" class="rdslist"></dl>
+    <div class="hdmaps">
+      <figure id="trafficFig" hidden><figcaption>Traffic <span id="trafficTime" class="muted"></span></figcaption>
+        <div id="trafficMap" class="map"></div></figure>
+      <figure id="weatherFig" hidden><figcaption>Weather radar <span id="weatherTime" class="muted"></span></figcaption>
+        <div id="weatherMap" class="map"></div><div id="weatherLegend" class="legend"></div></figure>
+    </div>
+  </details>
+
+  <div id="scanBanner" class="banner" hidden></div>
+
+
+
+  <!-- spectrum + waterfall: collapsed by default; nothing is sent while it's closed -->
+  <details class="scopebox" id="scopeBox">
+    <summary>Spectrum &amp; waterfall</summary>
+    <div class="scopetools">
+      <label class="check"><input type="checkbox" id="showSpec" checked> Spectrum</label>
+      <label class="check"><input type="checkbox" id="showWf" checked> Waterfall</label>
+      <label class="lvl">Floor <input id="wfMin" type="range" min="-130" max="-60" value="-110"></label>
+      <label class="lvl">Range <input id="wfRange" type="range" min="20" max="90" value="60"></label>
+    </div>
+    <section class="scope" aria-label="Spectrum and waterfall">
+      <canvas id="spec"></canvas>
+      <canvas id="scale"></canvas>
+      <canvas id="wf"></canvas>
+      <div id="cursor" class="cursorinfo" hidden></div>
+    </section>
+  </details>
+
+  <div class="lower">
+    <section class="logbox">
+      <div class="boxhead">
+        <h2>Log</h2>
+        <span class="muted" id="logCount"></span>
+        <span class="spacer"></span>
+        <label class="check"><input type="checkbox" id="onlyNew"> New this session</label>
+        <a href="/api/log.csv" class="ghost button">Export CSV</a>
+      </div>
+      <div class="tablewrap">
+        <table id="log">
+          <thead><tr><th>First heard</th><th>MHz</th><th>PI</th><th>Call</th><th>PS</th><th>Transmitter</th><th class="num" title="Air miles from the receiver">mi</th><th class="num">Hits</th><th id="logActHead" hidden></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p id="logEmpty" class="empty">Stations appear here once their PI code is received three times.</p>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section id="admin" class="adminbox" hidden>
+        <h2>Admin</h2>
+        <div class="adminrow">
+          <button id="scanBtn">Scan the band</button>
+          <button id="lockBtn">Lock tuning</button>
+        </div>
+        <div class="adminrow">
+          <button id="dbBtn" class="ghost">Refresh transmitter data</button>
+          <button id="clearBtn" class="ghost danger">Clear log</button>
+        </div>
+        <p id="dbInfo" class="muted small"></p>
+        <form id="antForm" class="calrow">
+          <span class="small">Antenna heading</span>
+          <input id="antIn" type="number" min="0" max="359" step="1" placeholder="deg" aria-label="Antenna heading in degrees">
+          <button>Set</button><button id="antClear" type="button" class="ghost">Unknown</button>
+        </form>
+        <div class="calrow">
+          <span id="calInfo" class="small">Frequency correction: not calibrated yet</span>
+          <button id="calBtn" class="ghost">Calibrate now</button>
+        </div>
+        <form id="ovForm" class="ovform">
+          <span class="small">False PI: <b id="ovWhat">tune a station first</b> really belongs to</span>
+          <div class="adminrow"><input id="ovCall" placeholder="Call, e.g. WRVF" maxlength="10" aria-label="Real call sign">
+            <button id="ovSet">Set</button><button id="ovClear" type="button" class="ghost">Clear</button></div>
+          <ul id="ovList" class="ovlist small"></ul>
+        </form>
+      </section>
+
+      <section class="chatbox" id="chatbox">
+        <h2>Chat</h2>
+        <div id="chat" class="chat" aria-live="polite"></div>
+        <form id="chatForm">
+          <input id="nick" placeholder="Name" maxlength="16" aria-label="Your name">
+          <input id="chatIn" placeholder="Message" maxlength="200" aria-label="Message">
+          <button>Send</button>
+        </form>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<dialog id="authDlg">
+  <form method="dialog" id="authForm">
+    <h2>Admin sign-in</h2>
+    <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
+    <p id="authMsg" class="muted small"></p>
+    <div class="adminrow"><button value="cancel" class="ghost">Cancel</button><button id="authGo" value="ok" class="primary">Sign in</button></div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="/static/vendor/leaflet.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FM DX SDR Credits</title>
+<style>
+/* layout: a single scrolling column of short cards, grouped by what each credit actually is (hardware / server / client / data), set against a dial-glow accent on a dark instrument-panel neutral */
+:root {
+  --bg: #f4f2ee;
+  --panel: #ffffff;
+  --panel-2: #ebe7e0;
+  --ink: #1d2224;
+  --ink-dim: #5b6368;
+  --rule: #d9d4cb;
+  --accent: #b5551f;
+  --accent-ink: #fff8f0;
+  --mono-ink: #3c4247;
+  --good: #3f7a52;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15181a;
+    --panel: #1d2124;
+    --panel-2: #23282b;
+    --ink: #eceae6;
+    --ink-dim: #9aa1a3;
+    --rule: #333a3d;
+    --accent: #e08a4c;
+    --accent-ink: #1a1310;
+    --mono-ink: #cfd4d6;
+    --good: #6fbf86;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15181a;
+  --panel: #1d2124;
+  --panel-2: #23282b;
+  --ink: #eceae6;
+  --ink-dim: #9aa1a3;
+  --rule: #333a3d;
+  --accent: #e08a4c;
+  --accent-ink: #1a1310;
+  --mono-ink: #cfd4d6;
+  --good: #6fbf86;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 2.5rem;
+  line-height: 1.5;
+}
+.wrap { max-width: 760px; margin: 0 auto; }
+
+h1, h2, h3 { font-family: 'Space Grotesk', system-ui, sans-serif; text-wrap: balance; margin: 0; }
+.mono { font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; }
+
+header.hero {
+  margin-bottom: 2.5rem;
+}
+.eyebrow {
+  display: inline-block;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 0.2rem 0.5rem;
+  margin-bottom: 0.9rem;
+}
+h1 { font-size: clamp(2rem, 5vw, 2.7rem); font-weight: 650; letter-spacing: -0.01em; }
+.tagline { color: var(--ink-dim); font-size: 1.05rem; margin-top: 0.6rem; max-width: 42em; }
+
+.freqstrip {
+  margin-top: 1.4rem;
+  display: flex;
+  gap: 1.6rem;
+  flex-wrap: wrap;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.82rem;
+  color: var(--mono-ink);
+}
+.freqstrip b { color: var(--ink); font-size: 0.95rem; }
+
+section { margin-bottom: 2.2rem; }
+section > h2 {
+  font-size: 1.05rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 0.55rem;
+  margin-bottom: 1rem;
+  font-weight: 600;
+}
+
+.card-grid { display: grid; gap: 0.7rem; }
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 0.95rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+.card .who { min-width: 0; }
+.card .name { font-weight: 600; font-size: 0.98rem; }
+.card .role { color: var(--ink-dim); font-size: 0.88rem; margin-top: 0.15rem; }
+.card .tag {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.74rem;
+  color: var(--ink-dim);
+  border-top: 1px solid var(--rule);
+  padding-top: 0.6rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.card .tag a { white-space: nowrap; }
+a { color: var(--accent); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+a:hover { border-bottom-color: var(--accent); }
+
+.hwcard {
+  background: var(--panel-2);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 1.1rem 1.2rem;
+}
+.hwcard .specs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.8rem;
+  margin-top: 0.9rem;
+}
+.spec b { display: block; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.95rem; color: var(--ink); }
+.spec span { font-size: 0.78rem; color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.04em; }
+
+.note {
+  background: var(--panel-2);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  padding: 0.9rem 1.1rem;
+  font-size: 0.92rem;
+  color: var(--ink);
+}
+.note b { color: var(--accent); }
+
+.btn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  background: var(--accent);
+  color: var(--accent-ink) !important;
+  font-family: 'Space Grotesk', ui-sans-serif, sans-serif;
+  font-weight: 650;
+  font-size: 0.95rem;
+  padding: 0.65rem 1.1rem;
+  border-radius: 8px;
+  border-bottom: none !important;
+  margin: 0.8rem 0 0.4rem;
+}
+.btn:hover { filter: brightness(1.08); }
+.btn .size { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.75rem; opacity: 0.8; font-weight: 400; }
+
+pre.codeblock {
+  background: var(--panel-2);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  color: var(--ink);
+  margin: 0.8rem 0;
+}
+pre.codeblock .c { color: var(--ink-dim); }
+
+ul.steps { margin: 0.9rem 0 0; padding-left: 1.2rem; color: var(--ink); font-size: 0.92rem; line-height: 1.6; }
+ul.steps li { margin-bottom: 0.5rem; }
+ul.steps li:last-child { margin-bottom: 0; }
+
+footer {
+  margin-top: 2.5rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--rule);
+  color: var(--ink-dim);
+  font-size: 0.85rem;
+}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;650&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <span class="eyebrow">About &amp; credits</span>
+    <h1>FM DX SDR</h1>
+    <p class="tagline">A multi-listener web receiver for FM broadcast DXing — live tuning, RDS, HD Radio, and a
+      propagation overlay for whoever's listening in, built on a chain of other people's open-source work.</p>
+    <div class="freqstrip">
+      <span><b>24 MHz – 1.766 GHz</b> tuning range</span>
+      <span><b>RDS</b> + <b>HD Radio</b> decode</span>
+      <span><b>Tropo / Es</b> propagation radar</span>
+    </div>
+  </header>
+
+  <section>
+    <h2>Receiver hardware</h2>
+    <div class="hwcard">
+      <div class="name" style="font-weight:600;font-size:1rem;">RTL-SDR — Realtek RTL2838 (RTL2832U + R820T2 tuner)</div>
+      <div class="role" style="color:var(--ink-dim);font-size:0.88rem;margin-top:0.2rem;">
+        A ~$30 USB TV-tuner dongle repurposed as a software-defined radio, after the 2012 discovery by
+        <a href="https://osmocom.org/projects/rtl-sdr/wiki" target="_blank" rel="noopener">Eric Fry, Antti Palosaari, and the Osmocom project</a>
+        that its chipset could stream raw IQ samples instead of just decoding broadcast TV. It covers the whole
+        FM band at once; the station being listened to is picked entirely in software.
+      </div>
+      <div class="specs">
+        <div class="spec"><b>2.4 MS/s</b><span>Capture rate</span></div>
+        <div class="spec"><b>USB 2.0</b><span>Interface</span></div>
+        <div class="spec"><b>24–1766</b><span>MHz tunable (FM broadcast is just the default band)</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Host</h2>
+    <div class="hwcard">
+      <div class="specs">
+        <div class="spec"><b>Ubuntu 22.04.5 LTS</b><span>OS</span></div>
+        <div class="spec"><b>2 cores</b><span>Allotted CPU</span></div>
+        <div class="spec"><b>768 MB</b><span>Allotted memory</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Server-side software</h2>
+    <div class="card-grid">
+
+      <div class="card">
+        <div class="who">
+          <div class="name">SoapySDR</div>
+          <div class="role">Vendor-neutral SDR hardware abstraction — lets this receiver's code stay the same regardless of which radio is plugged in</div>
+        </div>
+        <div class="tag"><span>Josh Blum / PothosWare</span><a href="https://github.com/pothosware/SoapySDR" target="_blank" rel="noopener">pothosware/SoapySDR</a></div>
+      </div>
+
+      <div class="card">
+        <div class="who">
+          <div class="name">librtlsdr</div>
+          <div class="role">The userspace driver that actually talks to the RTL2832U chip over USB</div>
+        </div>
+        <div class="tag"><span>Osmocom project</span><a href="https://github.com/osmocom/rtl-sdr" target="_blank" rel="noopener">osmocom/rtl-sdr</a></div>
+      </div>
+
+      <div class="card">
+        <div class="who">
+          <div class="name">redsea</div>
+          <div class="role">RDS (station name, radiotext, alt. frequencies) decoder, run as a subprocess per tuned station</div>
+        </div>
+        <div class="tag"><span>Oona Räisänen (windytan)</span><a href="https://github.com/windytan/redsea" target="_blank" rel="noopener">windytan/redsea</a></div>
+      </div>
+
+      <div class="card">
+        <div class="who">
+          <div class="name">nrsc5</div>
+          <div class="role">HD Radio (NRSC-5) decoder — every HD program decoded at once so any listener can switch programs without retuning</div>
+        </div>
+        <div class="tag"><span>Clayton Smith &amp; contributors</span><a href="https://github.com/theori-io/nrsc5" target="_blank" rel="noopener">theori-io/nrsc5</a></div>
+      </div>
+
+      <div class="card">
+        <div class="who">
+          <div class="name">aiohttp</div>
+          <div class="role">Async web server and WebSocket transport the whole receiver is built on</div>
+        </div>
+        <div class="tag"><span>aio-libs</span><a href="https://github.com/aio-libs/aiohttp" target="_blank" rel="noopener">aio-libs/aiohttp</a></div>
+      </div>
+
+      <div class="card">
+        <div class="who">
+          <div class="name">NumPy</div>
+          <div class="role">The signal-processing math underneath demodulation, filtering, and the spectrum/waterfall display</div>
+        </div>
+        <div class="tag"><span>NumPy developers</span><a href="https://numpy.org" target="_blank" rel="noopener">numpy.org</a></div>
+      </div>
+
+      <div class="card">
+        <div class="who">
+          <div class="name">SciPy</div>
+          <div class="role">Filter design and signal-processing routines used throughout the demodulation chain</div>
+        </div>
+        <div class="tag"><span>SciPy developers</span><a href="https://scipy.org" target="_blank" rel="noopener">scipy.org</a></div>
+      </div>
+
+    </div>
+  </section>
+
+  <section>
+    <h2>In your browser</h2>
+    <div class="card-grid">
+      <div class="card">
+        <div class="who">
+          <div class="name">Leaflet</div>
+          <div class="role">Renders the HD Radio traffic and weather-radar overlay maps</div>
+        </div>
+        <div class="tag"><span>Volodymyr Agafonkin &amp; contributors</span><a href="https://leafletjs.com" target="_blank" rel="noopener">leafletjs.com</a></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Built for this receiver</h2>
+    <p style="color:var(--ink-dim);font-size:0.92rem;margin:0 0 1rem;">Everything below was written from scratch for this project — the part that makes it a DXing tool and not just a tuner:</p>
+    <div class="card-grid">
+      <div class="card"><div class="who"><div class="name">Co-channel canceller</div><div class="role">Separates two FM carriers sharing one channel. From the mixed signal's amplitude, the angle between the two carriers' phases is known exactly but not its sign; a 4-state Viterbi decoder picks the sign sequence that keeps both stations' phases smoothly varying (FM is band-limited, noise isn't). Recovers the weaker station's audio and RDS when the two are roughly 3–20 dB apart, with a live-measured D/U readout.</div></div></div>
+      <div class="card"><div class="who"><div class="name">HD-adjacent cancelling</div><div class="role">When a station 200 kHz away is broadcasting in HD, its digital sideband can cover half the channel you're tuned to. This decodes that neighbor's sideband and subtracts it from the mix, falling back to filtering to the clean half until the cancellation locks.</div></div></div>
+      <div class="card"><div class="who"><div class="name">Propagation radar</div><div class="role">Cross-references live tropo (vhf.dxview.org long APRS paths), sporadic-E (FMLIST's log ticker, DXHeat cluster spots), and a physics-based skip-distance model (foEs needed for a given path length, at an assumed 110 km layer height) to show, as compass directions, where VHF is actually open right now — and estimates the North American MUF the way DXMaps does.</div></div></div>
+      <div class="card"><div class="who"><div class="name">Idle band scan</div><div class="role">While nobody's listening, the receiver sweeps the whole band on its own, dwelling longer on channels where RDS or HD is half-decoded, and logs whatever it identifies. Drops everything and returns to the last listener's frequency the moment someone connects.</div></div></div>
+      <div class="card"><div class="who"><div class="name">Self-calibration</div><div class="role">Periodically retunes to NWS weather radio (162.45 MHz, an exactly-known frequency) to measure and correct the tuner's PPM drift — only when idle, and overridden if it's gone too long without checking.</div></div></div>
+      <div class="card"><div class="who"><div class="name">PI-confirmed DX log</div><div class="role">A station is only logged once its RDS PI code has been received three times, cutting the false hits a single noisy decode would otherwise produce. Transmitter ID, distance and bearing come from cross-referencing maps.fmdx.org and the FCC FM Query.</div></div></div>
+      <div class="card"><div class="who"><div class="name">Shared-tuner etiquette</div><div class="role">Built for one radio with many simultaneous listeners: a live listener count, chat, a tuning lock, an admin band-scan mode, and spur-aware tuning that keeps the RTL-SDR's own mirror images off the channel you're trying to hear.</div></div></div>
+      <div class="card"><div class="who"><div class="name">Stereo blend</div><div class="role">Fades toward mono as the signal gets noisy — continuously, from an estimated L−R audio SNR, not a hard squelch — so a weak station gets quieter hiss instead of a harsh stereo/mono switch. Thresholds (full stereo at/above, full mono at/below) are both tunable.</div></div></div>
+      <div class="card"><div class="who"><div class="name">SCA subcarrier reception</div><div class="role">Detects and decodes the 67 kHz and 92 kHz subcarriers some stations carry alongside their main program — reading services, background music, data — and lets any listener switch their own audio to one, independent of what others are hearing.</div></div></div>
+      <div class="card"><div class="who"><div class="name">Spectrum &amp; waterfall</div><div class="role">A live FFT display you click or scroll to tune anywhere the SDR reaches, in WFM, NFM, AM, USB or LSB — not limited to the broadcast band it starts on.</div></div></div>
+      <div class="card"><div class="who"><div class="name">HD Radio info panel</div><div class="role">Station data and every data service a tuned HD station is carrying, including the traffic and weather-radar maps iHeart-style stations broadcast (TTN and HERE formats), rendered on an OpenStreetMap base once that data arrives.</div></div></div>
+      <div class="card"><div class="who"><div class="name">RDS info panel</div><div class="role">Every RDS field the tuned station is sending — PS, RadioText, PTY, TP/TA, clock time, alternative frequencies — plus decoded TMC traffic messages, in one expandable panel.</div></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Propagation data</h2>
+    <p style="color:var(--ink-dim);font-size:0.92rem;margin:0 0 1rem;">The tropo/Es radar cross-references a few sources real FM DXers already watch, rather than inventing its own model:</p>
+    <div class="card-grid">
+      <div class="card"><div class="who"><div class="name">vhf.dxview.org</div><div class="role">Long 2&nbsp;m APRS-IS paths — the data behind its tropo map</div></div></div>
+      <div class="card"><div class="who"><div class="name">FMLIST</div><div class="role">Live FM broadcast sporadic-E logs</div></div></div>
+      <div class="card"><div class="who"><div class="name">DXHeat</div><div class="role">6&nbsp;m / 4&nbsp;m / 2&nbsp;m DX cluster spots</div></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Run this yourself</h2>
+    <p style="color:var(--ink-dim);font-size:0.92rem;margin:0 0 0.4rem;">
+      A Linux installer for this exact receiver software is ready — tested end-to-end, in throwaway containers,
+      on Ubuntu/Debian, Fedora/RHEL, Arch Linux, and openSUSE. It builds the RTL-SDR driver, SoapySDR, redsea, and
+      nrsc5 from source (so it behaves the same regardless of what your distro happens to package) and installs
+      everything else — Python, NumPy/SciPy, build tools — from your distro's own package manager where it can.
+    </p>
+    <a class="btn" href="https://github.com/fjaiv/fmdx-sdr">Get it on GitHub</a>
+    <p style="color:var(--ink-dim);font-size:0.88rem;margin:0.6rem 0 0;">To use it, on the Linux machine with your RTL-SDR or Airspy:</p>
+    <pre class="codeblock"><span class="c"># clone &amp; install — needs root to install packages and a systemd service</span>
+git clone https://github.com/fjaiv/fmdx-sdr.git
+cd fmdx-sdr
+sudo ./install.sh</pre>
+    <ul class="steps">
+      <li>Installs everything under <code>/opt/fmdx-sdr</code>, running as its own unprivileged <code>fmdx</code> system user — nothing runs as root afterward.</li>
+      <li>Along the way it asks a few quick questions: your receive location (feeds the propagation radar and station distance/bearing), an optional admin password (gates band scan, gain control, tuning lock, and clearing the log — everyone can still listen and tune without one), and which port to serve on. Press Enter to skip any of them; you can set them later in <code>config.toml</code>.</li>
+      <li>Installs and enables a <code>fmdx-sdr</code> systemd service but doesn't start it. Plug in the dongle, then <code>sudo systemctl start fmdx-sdr</code> and open <code>http://&lt;that machine&gt;:8073</code>.</li>
+      <li>Safe to re-run later — it upgrades everything in place and keeps your <code>config.toml</code> and logged DX database.</li>
+    </ul>
+    <div class="note" style="margin-top:0.9rem;">
+      <b>RTL-SDR is the proven path; Airspy (R2/Mini) is brand new and unverified.</b> The receiver talks to hardware
+      through SoapySDR rather than directly to one chipset, so the installer now also builds the Airspy driver and
+      <code>SoapyAirspy</code> alongside the RTL-SDR one — set <code>device = "driver=airspy"</code> in
+      <code>config.toml</code> to use one. It builds cleanly and loads correctly with no device attached, but it
+      hasn't yet been run against a real Airspy. SDRplay, HackRF, and other SoapySDR-supported hardware remain
+      unbuilt — planned, not built.
+    </div>
+
+    <h3 style="margin:1.6rem 0 0.4rem;font-size:1rem;">Windows</h3>
+    <p style="color:var(--ink-dim);font-size:0.92rem;margin:0 0 0.4rem;">
+      A Windows installer also exists, built the same way as the Linux one: SoapySDR, the RTL-SDR and Airspy drivers,
+      redsea, nrsc5, and opus are cross-compiled from the exact same upstream source, not a repackaging of someone
+      else's prebuilt SDR bundle. It bundles its own portable Python, so nothing else needs to be installed first.
+    </p>
+    <p style="color:var(--ink-dim);font-size:0.88rem;margin:0 0 0.6rem;">No prebuilt installer is published here — see <code>windows/BUILD.md</code> in the repo to build one.</p>
+    <ul class="steps">
+      <li>Run the installer and click through it (it'll ask to elevate — it installs to Program Files and registers
+        itself as a normal uninstallable app). At the end it offers to launch first-time setup right away.</li>
+      <li><b>First-time setup</b> (also reachable later from the Start Menu as "Setup fmdx-sdr"): asks the same
+        quick questions as the Linux installer — receive location, an optional admin password, and which port to
+        serve on — and writes <code>config.toml</code>. Skippable; you can edit that file by hand instead.</li>
+      <li><b>To start it</b>: Start Menu → "Run fmdx-sdr" (or double-click <code>run-fmdx-sdr.bat</code> in the
+        install folder). A console window opens and stays open while it runs; once it says it's listening, open
+        <code>http://localhost:8073</code> in a browser.</li>
+      <li><b>To stop it</b>: close that console window (or Ctrl+C inside it). There's no background service on
+        Windows — it only runs while that window is open.</li>
+      <li><b>To uninstall</b>: Start Menu → "Uninstall fmdx-sdr", or the normal way via Windows Settings → Apps.</li>
+    </ul>
+    <div class="note" style="margin-top:0.9rem;">
+      <b>Early, but working.</b> Tested end-to-end on real Windows 11 with an RTL-SDR dongle — install, uninstall,
+      RDS, and HD Radio decoding all confirmed working. It's had far less real-world mileage than the Linux build,
+      though, so expect rougher edges. One known gap: unplugging and replugging the dongle while the server is
+      running leaves it stuck on the stale device; restart <code>run-fmdx-sdr.bat</code> (or just the console
+      window) after doing that. Airspy support is newer still and, on Windows as on Linux, has only been
+      build-verified — not yet run against a real Airspy.
+    </div>
+  </section>
+
+  <footer>
+    This page lists the real third-party software, hardware, and data sources this receiver depends on. It isn't affiliated with any of the projects credited above.
+  </footer>
+
+</div>
+</body>
+</html>
