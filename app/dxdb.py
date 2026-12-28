@@ -632,6 +632,15 @@ class DXDB:
                         self.db.execute("UPDATE log SET pi=? WHERE rowid=?", (pi, hd["rowid"]))
                         row = self.db.execute("SELECT rowid, * FROM log WHERE rowid=?", (hd["rowid"],)).fetchone()
                         was_hd = True
+                if row is None and call:
+                    # same call, same channel, already RDS-confirmed under a different PI: a settling
+                    # transient right after retune can occasionally decode a consistent-but-wrong PI
+                    # for the first few groups and get "confirmed" before the real one ever arrives --
+                    # that's a bad read of a station we already know, not a new one on this channel
+                    known = self.db.execute("SELECT rowid FROM log WHERE freq_khz=? AND call=? AND pi IS NOT NULL AND pi!=?",
+                                            (fk, call, pi)).fetchone()
+                    if known:
+                        row = self.db.execute("SELECT rowid, * FROM log WHERE rowid=?", (known["rowid"],)).fetchone()
             else:
                 row = self.db.execute("SELECT rowid, * FROM log WHERE freq_khz=? AND pi IS NULL AND call=?",
                                       (fk, call)).fetchone()

@@ -40,7 +40,7 @@ h2 { font-size: 16px; }
 .pill.off { color: var(--red); border-color: #6b3a35; }
 #lockstate { color: var(--amber); border-color: #6b5530; }
 
-main { padding: 14px 20px 28px; max-width: 1080px; margin: 0 auto; display: grid; gap: 14px; }
+main { padding: 14px 20px 28px; max-width: 1280px; margin: 0 auto; display: grid; gap: 14px; }
 main > *, .lower > *, .side > * { min-width: 0; }
 
 /* ---------- display window ---------- */
@@ -275,6 +275,11 @@ button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible
   outline: 2px solid var(--phos); outline-offset: 2px; }
 button.primary { background: #1d4a47; border-color: var(--phos-mid); color: #dffaf6; }
 button.primary.waiting { animation: pulse 1.6s ease-in-out infinite; }
+/* fixed width for the two buttons whose own text changes length ("Start audio" / "Click to start
+   audio" / "Stop audio", "Optimize" / "Optimizing..."), so that alone never tips the controls row
+   from one line to two */
+#play { min-width: 11.5em; text-align: center; }
+#optBtn { min-width: 6.5em; text-align: center; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 4px rgba(126,240,227,.25); } }
 button.ghost, a.ghost { background: transparent; }
 button.danger { color: var(--red); }
@@ -290,7 +295,7 @@ input[type=checkbox] { accent-color: var(--phos-mid); }
 .chip[hidden] { display: none; }
 
 /* ---------- lower ---------- */
-.lower { display: grid; grid-template-columns: 1fr 340px; gap: 14px; align-items: start; }
+.lower { display: grid; grid-template-columns: 1fr 300px; gap: 14px; align-items: start; }
 .logbox, .adminbox, .chatbox { background: var(--panel-2); border: 1px solid var(--edge); border-radius: var(--r-l); padding: 12px 14px; }
 .boxhead { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }
 .tablewrap { max-height: 420px; overflow: auto; }
