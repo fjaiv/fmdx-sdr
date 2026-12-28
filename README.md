@@ -3,7 +3,8 @@
 A multi-listener web SDR built for FM DXing — tune, log, and share one RTL-SDR or
 Airspy dongle with a browser full of listeners. RDS/RBDS decode, HD Radio (NRSC-5)
 decode and data services, a co-channel canceller, HD-adjacent sideband cancelling,
-a waterfall, and a DX log with transmitter lookup by PI code.
+an adaptive IF-bandwidth filter, a tropo/sporadic-E propagation radar, an idle-time
+band scan, a waterfall, and a DX log with transmitter lookup by PI code.
 
 See [`app/README.md`](app/README.md) for the full feature list, how it fits
 together, and its known limits.

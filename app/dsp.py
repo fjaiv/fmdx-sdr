@@ -298,6 +298,49 @@ class WFMStereo:
         return np.asarray(left, np.float32), np.asarray(right, np.float32)
 
 
+class NoiseReducer:
+    """Adaptive de-hiss for WFM audio: a gentle low-pass whose cutoff tracks the same
+    pilot-referenced SNR stereo blend already computes, widening to the full audio band on a
+    strong signal and narrowing on a weak one. FM noise rises ~6 dB/octave with frequency, so
+    hiss is concentrated in the treble; cutting it there removes most of the perceived 'static'
+    with the least effect on intelligibility. A single-pole filter is used deliberately: its
+    cutoff can be swept continuously, block to block, with no discontinuity in its state --
+    unlike redesigning a higher-order filter each time."""
+
+    def __init__(self, fs=48000, on=True, full_db=45.0, floor_db=0.0,
+                 min_cutoff=2500.0, max_cutoff=16000.0):
+        self.fs = fs
+        self.on = on
+        self.full_db, self.floor_db = float(full_db), float(floor_db)
+        self.min_cutoff, self.max_cutoff = float(min_cutoff), float(max_cutoff)
+        self.cutoff = self.max_cutoff
+        a1 = np.exp(-TWO_PI * self.cutoff / self.fs)
+        self.l = StreamFilter([1.0 - a1], [1.0, -a1])
+        self.r = StreamFilter([1.0 - a1], [1.0, -a1])
+
+    def reset(self):
+        self.cutoff = self.max_cutoff
+        self.l.reset()
+        self.r.reset()
+
+    def process(self, left, right, snr_db):
+        n = min(len(left), len(right))
+        if n == 0:
+            return left, right
+        target = self.max_cutoff
+        if self.on and snr_db is not None:
+            frac = min(1.0, max(0.0, (snr_db - self.floor_db) / (self.full_db - self.floor_db)))
+            target = self.min_cutoff + frac * (self.max_cutoff - self.min_cutoff)
+        dt = n / self.fs
+        tc = 0.3 if target < self.cutoff else 2.0      # fast to clamp down on new noise, slower to open back up
+        self.cutoff += (target - self.cutoff) * (1 - np.exp(-dt / tc))
+        a1 = np.exp(-TWO_PI * self.cutoff / self.fs)
+        b, a = np.array([1.0 - a1]), np.array([1.0, -a1])
+        self.l.b, self.l.a = b, a
+        self.r.b, self.r.a = b, a
+        return self.l.process(left[:n]), self.r.process(right[:n])
+
+
 def _load_ccc():
     """libccc.so (built from ccc.c by install.sh); built here on first use if gcc is around.
     On Windows there's no compiler expected on the end user's machine, so the installer ships
@@ -398,6 +441,15 @@ class CoChannelCanceller:
             du = 20 * np.log10(self.amp[0] / self.amp[1])
             self.du_db = du if self.du_db is None else 0.9 * self.du_db + 0.1 * du
         return out
+
+    def measure(self, x):
+        """Update du_db only, skipping the phase tracking and subtraction process() needs to actually
+        cancel anything -- for a passive "is something hiding here" read while not actually engaged,
+        at a fraction of the cost (no trig arrays, no C call)."""
+        if len(x) == 0:
+            return
+        self._ne = np.abs(self.edge.process(x)) ** 2
+        self._amps(self.pre.process(x) if self.pre else x)
 
     def process(self, x):
         if len(x) == 0:

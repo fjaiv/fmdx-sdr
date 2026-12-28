@@ -99,7 +99,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS tx (
   id INTEGER PRIMARY KEY, src TEXT, call TEXT, station TEXT, freq_khz INTEGER,
   pi TEXT, pireg TEXT, ps TEXT, city TEXT, state TEXT, itu TEXT,
-  erp_kw REAL, pol TEXT, lat REAL, lon REAL);
+  erp_kw REAL, pol TEXT, lat REAL, lon REAL, fmlist_id INTEGER);
 CREATE INDEX IF NOT EXISTS tx_freq_pi ON tx(freq_khz, pi);
 CREATE INDEX IF NOT EXISTS tx_call ON tx(call);
 CREATE TABLE IF NOT EXISTS log (
@@ -107,9 +107,13 @@ CREATE TABLE IF NOT EXISTS log (
   dist_km REAL, bearing REAL, first_heard REAL, last_heard REAL, hits INTEGER,
   best_snr REAL, rt TEXT, PRIMARY KEY (freq_khz, pi));
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS chat (ts REAL, nick TEXT, text TEXT, admin INTEGER);
+CREATE INDEX IF NOT EXISTS chat_ts ON chat(ts);
 CREATE TABLE IF NOT EXISTS fmt (call TEXT PRIMARY KEY, format TEXT, region TEXT);
 CREATE TABLE IF NOT EXISTS pi_override (
   freq_khz INTEGER, pi TEXT, call TEXT, created REAL, PRIMARY KEY (freq_khz, pi));
+CREATE TABLE IF NOT EXISTS gain_track (
+  freq_khz INTEGER, az INTEGER, gain REAL, chan REAL, floor REAL, ts REAL, PRIMARY KEY (freq_khz, az));
 """
 
 
@@ -125,8 +129,15 @@ class DXDB:
         cols = {r[1] for r in self.db.execute("PRAGMA table_info(log)")}
         if "pi_call" not in cols:           # PI-derived call, kept when it isn't the station's own
             self.db.execute("ALTER TABLE log ADD COLUMN pi_call TEXT")
-        if "haat" not in {r[1] for r in self.db.execute("PRAGMA table_info(tx)")}:
+        if "fmlist_id" not in cols:         # maps.fmdx.org's own station id, reused as FMLIST's "lfd"
+            self.db.execute("ALTER TABLE log ADD COLUMN fmlist_id INTEGER")
+        if "fmlist_logged_at" not in cols:  # when this catch was last auto-submitted to FMLIST
+            self.db.execute("ALTER TABLE log ADD COLUMN fmlist_logged_at REAL")
+        txcols = {r[1] for r in self.db.execute("PRAGMA table_info(tx)")}
+        if "haat" not in txcols:
             self.db.execute("ALTER TABLE tx ADD COLUMN haat REAL")     # metres; FCC data only
+        if "fmlist_id" not in txcols:
+            self.db.execute("ALTER TABLE tx ADD COLUMN fmlist_id INTEGER")
         self.db.commit()
 
     # ---------- import ----------
@@ -144,6 +155,34 @@ class DXDB:
     def set_meta(self, k, v):
         with self.lock:
             self.db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (k, str(v)))
+            self.db.commit()
+
+    def delete_meta(self, k):
+        with self.lock:
+            self.db.execute("DELETE FROM meta WHERE k=?", (k,))
+            self.db.commit()
+
+    def add_chat(self, nick, text, admin, ts=None):
+        with self.lock:
+            self.db.execute("INSERT INTO chat VALUES (?,?,?,?)", (ts or time.time(), nick, text, int(admin)))
+            self.db.commit()
+
+    def chat_history(self, limit=50):
+        with self.lock:
+            rows = self.db.execute("SELECT ts, nick, text, admin FROM chat ORDER BY ts DESC LIMIT ?",
+                                   (limit,)).fetchall()
+        return [{"ts": r["ts"], "nick": r["nick"], "text": r["text"], "admin": bool(r["admin"])} for r in rows[::-1]]
+
+    def gain_track_get(self, freq_khz, az):
+        with self.lock:
+            r = self.db.execute("SELECT gain, chan, floor, ts FROM gain_track WHERE freq_khz=? AND az=?",
+                                (freq_khz, az)).fetchone()
+        return {"gain": r[0], "chan": r[1], "floor": r[2], "ts": r[3]} if r else None
+
+    def gain_track_set(self, freq_khz, az, gain, chan, floor, ts=None):
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO gain_track VALUES (?,?,?,?,?,?)",
+                            (freq_khz, az, gain, chan, floor, ts or time.time()))
             self.db.commit()
 
     def regions(self):
@@ -172,14 +211,18 @@ class DXDB:
                     continue
                 name = st.get("station") or ""
                 m = re.match(rf"^({CALL_CORE}(?:-FM|-LP)?)\b", name)
+                try:
+                    fmlist_id = int(st["id"]) if st.get("id") is not None else None
+                except (TypeError, ValueError):
+                    fmlist_id = None
                 rows.append(("fmdx", m.group(1).split("-")[0] if m else None, name, round(f * 1000),
                              (st.get("pi") or "").upper() or None, (st.get("pireg") or "").upper() or None,
                              st.get("ps"), loc.get("name"), None, loc.get("itu"),
-                             _f(st.get("erp")), st.get("pol"), _f(loc.get("lat")), _f(loc.get("lon"))))
+                             _f(st.get("erp")), st.get("pol"), _f(loc.get("lat")), _f(loc.get("lon")), fmlist_id))
         with self.lock:
             self.db.execute("DELETE FROM tx WHERE src='fmdx'")
-            self.db.executemany("INSERT INTO tx (src,call,station,freq_khz,pi,pireg,ps,city,state,itu,erp_kw,pol,lat,lon)"
-                                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+            self.db.executemany("INSERT INTO tx (src,call,station,freq_khz,pi,pireg,ps,city,state,itu,erp_kw,pol,lat,lon,fmlist_id)"
+                                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
             self.db.commit()
         self.set_meta("fmdx_updated", time.time())
         return len(rows)
@@ -260,6 +303,14 @@ class DXDB:
                     cands = self.db.execute("SELECT * FROM tx WHERE freq_khz BETWEEN ? AND ? AND call=?",
                                             (lo, hi, _base_call(c))).fetchall()
                     how = src
+            if not cands and real_call and not ov:
+                # the HD call didn't match any station near this frequency: the real station under
+                # that call may just be a strong/nearby one bleeding its announced name onto this
+                # channel (sidebands or intermod), not an actual broadcaster here
+                img = self._call_image_source(fk, real_call)
+                if img:
+                    return {"found": False, "best": None, "candidates": [], "derived_call": call, "real_call": None,
+                            "matched_by": None, "pi_mismatch": False, "image_of": img}
             if not cands and pi_id and not real_call:
                 img = self._image_source(fk, pi_id)
                 if img:                     # a strong station's RDS copied onto this channel: nobody is really here
@@ -337,6 +388,33 @@ class DXDB:
         if src and src["call"] and self.db.execute(
                 "SELECT 1 FROM tx WHERE freq_khz BETWEEN ? AND ? AND station LIKE ? LIMIT 1",
                 (lo, hi, "%r:" + _base_call(src["call"]) + "%")).fetchone():
+            return None
+        return src
+
+    def _call_image_source(self, fk, call):
+        """Same idea as _image_source, but for an HD-announced call sign instead of a PI: if the
+        station actually licensed under this call is nearby/strong and not on this channel, its HD
+        sidebands (or an intermod product) are bleeding its name onto an unrelated frequency.
+        Returns {call, freq_khz} or None. Called with self.lock held."""
+        lo, hi = fk - 40, fk + 40
+        if self.db.execute("SELECT 1 FROM tx WHERE freq_khz BETWEEN ? AND ? AND call=? LIMIT 1",
+                           (lo, hi, call)).fetchone():
+            return None
+        src = None
+        for r in self.db.execute("SELECT call, freq_khz, lat, lon FROM tx WHERE call=?"
+                                 " AND (freq_khz < ? OR freq_khz > ?)", (call, lo, hi)):
+            if r["lat"] is not None and r["lon"] is not None \
+                    and dist_bearing(self.lat, self.lon, r["lat"], r["lon"])[0] <= self.IMAGE_KM:
+                src = {"call": r["call"], "freq_khz": r["freq_khz"]}
+                break
+        if src is None:
+            r = self.db.execute("SELECT call, freq_khz FROM log WHERE call=? AND (freq_khz < ? OR freq_khz > ?)"
+                                " AND best_snr >= ? ORDER BY best_snr DESC LIMIT 1", (call, lo, hi, self.IMAGE_SNR)).fetchone()
+            src = {"call": r["call"], "freq_khz": r["freq_khz"]} if r else None
+        # a translator relaying that station on this channel carries its call legitimately
+        if src and self.db.execute(
+                "SELECT 1 FROM tx WHERE freq_khz BETWEEN ? AND ? AND station LIKE ? LIMIT 1",
+                (lo, hi, "%r:" + _base_call(call) + "%")).fetchone():
             return None
         return src
 
@@ -557,6 +635,13 @@ class DXDB:
             else:
                 row = self.db.execute("SELECT rowid, * FROM log WHERE freq_khz=? AND pi IS NULL AND call=?",
                                       (fk, call)).fetchone()
+                if row is None and call:
+                    # the same station may already be RDS-confirmed on this channel: an HD-only hit
+                    # (RDS dipped below the 3-group confirmation threshold) is that station, not a new one
+                    pirow = self.db.execute("SELECT rowid FROM log WHERE freq_khz=? AND pi IS NOT NULL AND call=?",
+                                            (fk, call)).fetchone()
+                    if pirow:
+                        row = self.db.execute("SELECT rowid, * FROM log WHERE rowid=?", (pirow["rowid"],)).fetchone()
             # Final gate before writing a brand-new row: re-check for an image independently of
             # how tx/identify() got here. identify() only runs this check on the plain PI-match
             # path; an override/HD-announced-call/PS match that reaches log_hit with a PI set can
@@ -565,12 +650,18 @@ class DXDB:
             # still an image no matter which evidence path found it.
             if row is None and pi is not None and self._image_source(fk, pi):
                 return None, False
+            # A PI that matches no known station at all (no call, no station record) carries nothing
+            # worth logging: it's indistinguishable from a bad RDS decode and clutters the log with
+            # entries nobody can ever verify.
+            if row is None and not call and not b.get("station"):
+                return None, False
             if row is None:
                 self.db.execute("INSERT INTO log (freq_khz, pi, call, ps, station, city, itu, dist_km, bearing,"
-                                " first_heard, last_heard, hits, best_snr, rt, pi_call)"
-                                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                " first_heard, last_heard, hits, best_snr, rt, pi_call, fmlist_id)"
+                                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                 (fk, pi, call, ps or None, b.get("station"), b.get("city"), b.get("itu"),
-                                 b.get("dist_km"), b.get("bearing"), now, now, 1, snr, rt or None, pi_call))
+                                 b.get("dist_km"), b.get("bearing"), now, now, 1, snr, rt or None, pi_call,
+                                 b.get("fmlist_id")))
                 rowid = self.db.execute("SELECT last_insert_rowid()").fetchone()[0]
                 is_new = True
             else:
@@ -578,18 +669,23 @@ class DXDB:
                         best_snr=MAX(COALESCE(best_snr,-99), ?),
                         ps=COALESCE(?, ps), rt=COALESCE(?, rt), call=COALESCE(?, call, ?), pi_call=CASE WHEN ? THEN ? ELSE pi_call END,
                         station=COALESCE(?, station), city=COALESCE(?, city), itu=COALESCE(?, itu),
-                        dist_km=COALESCE(?, dist_km), bearing=COALESCE(?, bearing)
+                        dist_km=COALESCE(?, dist_km), bearing=COALESCE(?, bearing), fmlist_id=COALESCE(?, fmlist_id)
                         WHERE rowid=?""",
                                 (now, snr if snr is not None else -99, ps or None, rt or None, real, call, real is not None, pi_call,
                                  b.get("station"), b.get("city"), b.get("itu"), b.get("dist_km"),
-                                 b.get("bearing"), row["rowid"]))
+                                 b.get("bearing"), b.get("fmlist_id"), row["rowid"]))
                 rowid = row["rowid"]
                 is_new = False
             self.db.commit()
-            entry = dict(self.db.execute("SELECT * FROM log WHERE rowid=?", (rowid,)).fetchone())
+            entry = dict(self.db.execute("SELECT rowid, * FROM log WHERE rowid=?", (rowid,)).fetchone())
         entry["new"] = is_new
         entry["was_hd"] = was_hd
         return entry, is_new
+
+    def mark_fmlist_logged(self, rowid, when=None):
+        with self.lock:
+            self.db.execute("UPDATE log SET fmlist_logged_at=? WHERE rowid=?", (when or time.time(), rowid))
+            self.db.commit()
 
     def log_entries(self, limit=500):
         with self.lock:
@@ -626,7 +722,7 @@ def _base_call(c):
 
 def _public(d):
     keys = ("src", "call", "station", "freq_khz", "pi", "ps", "city", "state", "itu",
-            "erp_kw", "pol", "lat", "lon", "dist_km", "bearing", "matched_by")
+            "erp_kw", "pol", "lat", "lon", "dist_km", "bearing", "matched_by", "fmlist_id")
     out = {k: d.get(k) for k in keys}
     for k in ("dist_km", "bearing"):
         if out[k] is not None:

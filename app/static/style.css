@@ -101,6 +101,9 @@ main > *, .lower > *, .side > * { min-width: 0; }
 .piblock .falsepi > span:last-child { color: var(--amber); text-shadow: 0 0 6px rgba(255,181,71,.5); }
 .dist { font-size: 16px; font-weight: 600; color: var(--phos); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ann #annHd.lit { color: var(--amber); text-shadow: 0 0 6px rgba(255,181,71,.5); }
+/* amber: worth trying the canceller here. red: confirmed -- it's already pulling out a different station */
+.ann #annCci.lit { color: var(--amber); text-shadow: 0 0 6px rgba(255,181,71,.5); }
+.ann #annCci.confirmed { color: #e5534b; text-shadow: 0 0 8px rgba(229,83,75,.7); }
 .pty { font-size: 15px; color: var(--phos-mid); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 .rt { grid-area: rt; font-size: 18px; border-top: 1px solid #12252b; padding-top: 8px;
@@ -280,6 +283,12 @@ input[type=range] { accent-color: var(--phos-mid); width: 96px; }
 .check { gap: 6px !important; color: var(--ink) !important; }
 input[type=checkbox] { accent-color: var(--phos-mid); }
 
+/* compact toggle chips: same on/off language as the mode buttons, for the audio-processing row */
+.chiprow { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 12px; font-weight: 600; letter-spacing: .04em; padding: 6px 10px; color: var(--ink-dim); }
+.chip[aria-pressed=true] { background: #1d4a47; border-color: var(--phos-mid); color: #dffaf6; }
+.chip[hidden] { display: none; }
+
 /* ---------- lower ---------- */
 .lower { display: grid; grid-template-columns: 1fr 340px; gap: 14px; align-items: start; }
 .logbox, .adminbox, .chatbox { background: var(--panel-2); border: 1px solid var(--edge); border-radius: var(--r-l); padding: 12px 14px; }
@@ -316,8 +325,20 @@ button.rowdel { padding: 1px 7px; font-size: 13px; line-height: 1.3; color: var(
 #chatForm input { min-width: 0; }
 
 dialog { background: var(--panel-2); color: var(--ink); border: 1px solid var(--edge); border-radius: var(--r-l); padding: 18px; width: 320px; }
+dialog:not([open]) { display: none; }  /* .adminbox's own `display: grid` would otherwise win over the browser's default and leave it sitting in the page */
 dialog::backdrop { background: rgba(0,0,0,.5); }
 dialog form { display: grid; gap: 12px; }
+
+.admindlg { width: min(560px, 92vw); max-height: 85vh; overflow-y: auto; }
+.admindlg-head { align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.admindlg-head h2 { margin: 0; }
+.admindlg-head form { display: inline; }
+.admintabs { display: flex; gap: 6px; }
+.admintabs .tabon { background: var(--panel); border-color: var(--phos-mid); color: var(--ink); }
+.statsbody { display: grid; gap: 10px; }
+.statsbody table { width: 100%; border-collapse: collapse; }
+.statsbody td, .statsbody th { text-align: left; padding: 2px 8px 2px 0; }
+.statsbody h3 { margin: 6px 0 2px; font-size: 13px; color: var(--ink-dim); }
 
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #11181d; color: var(--ink);
   border: 1px solid var(--edge); padding: 8px 16px; border-radius: var(--r-s); z-index: 10; }

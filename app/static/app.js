@@ -327,7 +327,7 @@ $("freqIn").addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
   let v = parseFloat(e.target.value.replace(",", ".")); if (!isFinite(v)) return;
   if (v > 2000) v /= 1000;                                       // typed kHz
-  tune(v * 1e6); e.target.value = ""; e.target.blur();
+  tune(v * 1e6); e.target.value = "";                            // stay focused: rapid-fire tuning
 });
 document.addEventListener("keydown", (e) => {
   if (!S.state || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
@@ -335,8 +335,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft") { stepBy(-1); e.preventDefault(); }
 });
 $("bw").onchange = (e) => send({ type: "mode", mode: S.state.mode, bw: +e.target.value });
-$("mono").onchange = (e) => send({ type: "mono", mono: e.target.checked });
-$("ccc").onchange = (e) => send({ type: "ccc", on: e.target.checked });
+$("mono").onclick = () => send({ type: "mono", mono: $("mono").getAttribute("aria-pressed") !== "true" });
+$("ccc").onclick = () => send({ type: "ccc", on: $("ccc").getAttribute("aria-pressed") !== "true" });
 $("sca").onchange = (e) => send({ type: "sca", fc: e.target.value ? +e.target.value : null });
 function renderSca() {
   const st = S.state; if (!st) return;
@@ -353,7 +353,9 @@ $("play").onclick = () => {
   if (Audio.blocked()) { Audio.ctx.resume().catch(() => {}); Audio.unkick(); store("audioOff", "0"); }
   else Audio.start();
 };
-$("hdadjOn").onchange = (e) => send({ type: "hdadj", on: e.target.checked });
+$("hdadjOn").onclick = () => send({ type: "hdadj", on: $("hdadjOn").getAttribute("aria-pressed") !== "true" });
+$("nr").onclick = () => send({ type: "nr", on: $("nr").getAttribute("aria-pressed") !== "true" });
+$("afilt").onclick = () => send({ type: "afilt", on: $("afilt").getAttribute("aria-pressed") !== "true" });
 $("wfMin").oninput = () => { drawSpec(); store("wfMin", $("wfMin").value); };
 $("wfRange").oninput = () => { drawSpec(); store("wfRange", $("wfRange").value); };
 
@@ -382,12 +384,12 @@ function renderState() {
   const bw = $("bw"); bw.innerHTML = "";
   for (const v of st.bw_choices) bw.add(new Option(v >= 1000 ? `${v / 1000} kHz` : `${v} Hz`, v));
   bw.value = st.bw;
-  $("mono").checked = st.mono;
+  $("mono").setAttribute("aria-pressed", !!st.mono);
   renderSca();
   // the FM broadcast band is WFM only: no mode buttons there
   $("modes").hidden = st.freq >= 87e6 && st.freq <= 108e6;
-  $("hdadjOn").checked = st.hdadj_on !== false;
-  $("hdadjLabel").hidden = st.mode !== "wfm";
+  $("hdadjOn").setAttribute("aria-pressed", st.hdadj_on !== false);
+  $("hdadjOn").hidden = st.mode !== "wfm";
   $("hdadjRead").hidden = !st.hdadj;
   if (st.hdadj) {
     $("hdadj").textContent = `HD-adj ${st.hdadj < 0 ? "\u2193" : "\u2191"} ${st.hdc ? "cancelled" : "filtered"}`;
@@ -398,9 +400,15 @@ function renderState() {
         ? "The canceller is locked, but this station is too weak: what cancelling leaves behind would still bury it, so only the clean half is used."
         : "Only the clean half is used (clearer, but more distorted) until the sideband canceller locks on, which takes a couple of seconds.");
   }
-  $("ccc").checked = !!st.ccc;
-  $("cccLabel").hidden = !st.ccc_ok || st.mode !== "wfm";
-  $("cccDepthLabel").hidden = $("cccLabel").hidden || !st.ccc;
+  $("nr").setAttribute("aria-pressed", st.nr_on !== false);
+  $("nr").hidden = st.mode !== "wfm";
+  $("afilt").setAttribute("aria-pressed", st.afilt_on !== false);
+  $("afilt").hidden = st.mode !== "wfm";
+  // the current width when narrowed shows in the Filter dropdown already -- no need to repeat it here
+  $("ccc").setAttribute("aria-pressed", !!st.ccc);
+  $("annCci").classList.toggle("confirmed", !!st.cci);   // renderMeter() owns the plain "lit" state
+  $("ccc").hidden = !st.ccc_ok || st.mode !== "wfm";
+  $("cccDepthLabel").hidden = $("ccc").hidden || !st.ccc;
   if (st.ccc_depth != null && document.activeElement !== $("cccDepth")) {
     const pct = Math.round(st.ccc_depth * 100);
     $("cccDepth").value = pct; $("cccDepthVal").textContent = `${pct}%`;
@@ -413,7 +421,7 @@ function renderState() {
   const locked = ((st.locked || st.scanning) && !S.admin) || st.optimizing || st.calibrating;
   $("calBtn").disabled = !!(st.scanning || st.optimizing || st.calibrating);
   renderCalib();
-  for (const id of ["up", "down", "freqIn", "bw", "mono", "hdadjOn", "ccc", "cccDepth", "sca", "gain", "optBtn"]) $(id).disabled = locked;
+  for (const id of ["up", "down", "freqIn", "bw", "mono", "hdadjOn", "nr", "afilt", "ccc", "cccDepth", "sca", "gain", "optBtn"]) $(id).disabled = locked;
   $("optBtn").textContent = st.optimizing ? "Optimizing\u2026" : "Optimize";
   const g = $("gain"), gv = st.gain === "auto" || st.gain == null ? "auto" : String(st.gain);
   // AGC isn't offered, but config.toml can still start the tuner on it: show that short, not blank
@@ -585,6 +593,44 @@ $("antForm").onsubmit = (e) => {
 };
 $("antClear").onclick = () => send({ type: "admin", action: "antenna", heading: null });
 
+function renderGainRange(r) {
+  if (!r) return;
+  if ($("gainMin") !== document.activeElement) $("gainMin").value = r.min;
+  if ($("gainMax") !== document.activeElement) $("gainMax").value = r.max;
+}
+$("gainRangeForm").onsubmit = (e) => {
+  e.preventDefault();
+  const lo = parseFloat($("gainMin").value), hi = parseFloat($("gainMax").value);
+  if (isFinite(lo) && isFinite(hi) && lo >= 0 && hi > lo && hi <= 60)
+    send({ type: "admin", action: "fm_gain_range", min: lo, max: hi });
+};
+
+function renderIdleScanConfig(cfg) {
+  if (!cfg) return;
+  const focused = document.activeElement;
+  if ($("idleEnabled") !== focused) $("idleEnabled").checked = cfg.enabled;
+  if ($("idleMinutes") !== focused) $("idleMinutes").value = cfg.idle_minutes;
+  if ($("idleDwell") !== focused) $("idleDwell").value = cfg.dwell_s;
+  if ($("idleMaxDwell") !== focused) $("idleMaxDwell").value = cfg.max_dwell_s;
+  if ($("idleRecordNew") !== focused) $("idleRecordNew").checked = cfg.record_new;
+}
+$("idleScanForm").onsubmit = (e) => {
+  e.preventDefault();
+  send({
+    type: "admin", action: "idle_scan_config", enabled: $("idleEnabled").checked,
+    idle_minutes: parseFloat($("idleMinutes").value), dwell_s: parseFloat($("idleDwell").value),
+    max_dwell_s: parseFloat($("idleMaxDwell").value), record_new: $("idleRecordNew").checked,
+  });
+};
+$("idleScanDefaults").onclick = () => send({ type: "admin", action: "idle_scan_defaults" });
+$("idleScanRun").onclick = () => send({ type: "admin", action: "idle_scan_now" });
+$("idleScanStop").onclick = () => send({ type: "admin", action: "idle_scan_stop" });
+function renderIdleScanning(on) {
+  $("idleScanRun").hidden = on;
+  $("idleScanStop").hidden = !on;
+  if (!on) $("idleScanProgress").textContent = "";
+}
+
 // Air miles to the identified transmitter (or the location an HD station broadcasts).
 function renderDist() {
   const t = S.tx, b = t && t.best, el = $("dist");
@@ -662,6 +708,16 @@ function renderMeter(m) {
       `${m.hdc_snr >= 8 ? "excellent" : m.hdc_snr >= 6 ? "good" : "fair"}), so the whole channel is used.`;
   $("duRead").hidden = m.du == null;
   if (m.du != null) $("du").textContent = m.du.toFixed(0);
+  const confirmed = !!(S.state && S.state.cci);
+  const cci = $("annCci");
+  cci.classList.toggle("lit", !!m.multipath || confirmed);
+  cci.classList.toggle("confirmed", confirmed);
+  cci.title = confirmed
+    ? "Confirmed: the co-channel canceller is on and pulling out a different, independent station here"
+    : m.multipath
+    ? `Turning on the co-channel canceller might pull out a second, weaker station here (D/U ~${m.du.toFixed(0)} dB) ` +
+      "-- or it could just be multipath from this same transmitter; turning it on will show which."
+    : "Turning on the co-channel canceller might pull out a second, weaker station here";
 }
 
 // ------------------------------------------------------------- HD Radio
@@ -962,15 +1018,64 @@ $("chatForm").onsubmit = (e) => {
   store("nick", $("nick").value); send({ type: "chat", nick: $("nick").value, text: t }); $("chatIn").value = "";
 };
 
-$("adminBtn").onclick = () => { $("authMsg").textContent = ""; $("authDlg").showModal(); $("pw").focus(); };
+$("adminBtn").onclick = () => {
+  if (S.admin) { openAdminDlg(); return; }
+  $("authMsg").textContent = ""; $("authDlg").showModal(); $("pw").focus();
+};
 $("authForm").onsubmit = (e) => {
   if (e.submitter && e.submitter.value === "cancel") return;
   e.preventDefault(); send({ type: "auth", password: $("pw").value });
 };
+
+// ------------------------------------------------------------- admin dialog (controls / stats)
+function openAdminDlg() {
+  $("adminDlg").showModal();
+  if (!$("adminPaneStats").hidden) send({ type: "admin", action: "stats" });
+}
+function showAdminTab(which) {
+  const onStats = which === "stats";
+  $("adminPaneControls").hidden = onStats; $("adminPaneStats").hidden = !onStats;
+  $("adminTabControls").classList.toggle("tabon", !onStats);
+  $("adminTabStats").classList.toggle("tabon", onStats);
+  if (onStats) send({ type: "admin", action: "stats" });
+}
+$("adminTabControls").onclick = () => showAdminTab("controls");
+$("adminTabStats").onclick = () => showAdminTab("stats");
+$("statsRefresh").onclick = () => send({ type: "admin", action: "stats" });
+
+function renderStats(m) {
+  const up = (s) => { const h = Math.floor(s / 3600), mi = Math.floor((s % 3600) / 60); return h ? `${h}h ${mi}m` : `${mi}m`; };
+  const kb = (n) => n < 1024 ? `${Math.round(n)} KB` : `${(n / 1024).toFixed(1)} MB`;
+  const rows = [];
+  rows.push(`<h3>Receiver</h3><table>
+    <tr><td>Uptime</td><td>${up(m.uptime_s)}</td></tr>
+    <tr><td>SDR overflows (samples lost)</td><td>${m.overflows_total}${m.overflows_per_s != null ? ` (${m.overflows_per_s}/s)` : ""}</td></tr>
+    <tr><td>RDS</td><td>${m.rds.available ? `${m.rds.groups} groups decoded` + (m.rds.bler != null ? `, BLER ${m.rds.bler}` : "") : (m.rds.error || "unavailable")}</td></tr>
+    <tr><td>HD Radio</td><td>${m.hd.available ? "available" : (m.hd.error || "unavailable")}</td></tr>
+    <tr><td>Idle scanning</td><td>${m.idle_scanning ? "yes, right now" : "no"}</td></tr>
+    <tr><td>Transmitter DB</td><td>${m.db.fmdx} from maps.fmdx.org, ${m.db.fcc} from the FCC</td></tr>
+  </table>`);
+  rows.push(`<h3>Listeners (${m.listeners.length})</h3><table>
+    <tr><th>Who</th><th>Codec</th><th>Connected</th><th>Sent</th><th>Dropped</th></tr>
+    ${m.listeners.map((l) => `<tr><td>${l.nick || l.ip}</td><td>${l.codec}</td><td>${up(l.connected_s)}</td>` +
+      `<td>${kb(l.kb_sent)}</td><td>${l.dropped}</td></tr>`).join("") || `<tr><td colspan="5">none</td></tr>`}
+  </table>
+  <div class="small">Total sent: ${kb(m.bytes_total / 1024)}${m.bytes_per_s != null ? ` (${kb(m.bytes_per_s / 1024)}/s)` : ""}; dropped: ${m.dropped_total}</div>`);
+  $("statsBody").innerHTML = rows.join("");
+  $("statsAge").textContent = `as of ${new Date().toLocaleTimeString()}`;
+}
 $("scanBtn").onclick = () => send({ type: "admin", action: S.state.scanning ? "scan_stop" : "scan_start" });
 $("lockBtn").onclick = () => send({ type: "admin", action: "lock", on: !S.state.locked });
 $("optBtn").onclick = () => send({ type: "optimize" });
 $("calBtn").onclick = () => send({ type: "admin", action: "calibrate" });
+$("recBtn").onclick = () => {
+  if ($("recBtn").disabled) return;
+  const secs = Math.max(2, Math.min(120, parseInt($("recSecs").value, 10) || 20));
+  $("recBtn").disabled = true;
+  $("recBtn").textContent = "Recording…";
+  send({ type: "admin", action: "record", seconds: secs });
+};
+function recDone() { $("recBtn").disabled = false; $("recBtn").textContent = "Record"; }
 function ago(ts) {
   const m = Math.round((Date.now() / 1000 - ts) / 60);
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
@@ -1021,11 +1126,12 @@ function renderProp() {
     lt.title = "No tropo paths from your area, and no long paths passing near you";
   }
   else {
+    // the radar canvas itself already carries each direction and distance (color-coded, with a
+    // hover tooltip per ray) -- this line is just the headline state, not a second copy of that list
     const enh = propRays("tropo", "enhanced"), loc = propRays("tropo", "local");
-    const list = (rs, n) => rs.slice(0, n).map((r) => `${compassPoint(r.brg)} ${fmtMi(r.km)}`).join(", ");
     lt.innerHTML = enh.length
-      ? `<b>TROPO</b>enhanced ${list(enh, 2)}` + (loc.length ? ` \u00b7 local ${list(loc, 2)}` : "")
-      : `<b>TROPO</b>local paths ${list(loc, 3)}`;
+      ? `<b>TROPO</b>enhanced` + (loc.length ? ` \u00b7 local too` : "")
+      : `<b>TROPO</b>local paths`;
     lt.title = "Enhanced: 2 m APRS paths of 400+ km passing near you (both ends count). Local: 150+ km paths with an end " +
       `within ${p.proven_mi || 100} mi of you, toward the far end.\n` +
       tro.map((b) => `${b.kind === "local" ? "local" : "enhanced"} ${b.label}: ${fmtMi(b.path_km)} path, ${compassPoint(b.brg)} ${fmtMi(b.km)}`).join("\n");
@@ -1037,21 +1143,22 @@ function renderProp() {
   const fm = es.filter((b) => b.muf >= 88);
   const st = p.es_state || (proven.length ? "proven" : pot.length ? "potential" : fm.length ? "possible" : es.length ? "below" : "dead");
   le.className = "propline" + (st !== "dead" ? " es" : "");
+  // same here: direction/distance is on the radar itself (hover a ray for it); keep only what
+  // the radar can't show -- which station, which band, how high the skip currently reaches
   if (st === "proven") {
-    const rays = provenRays().slice(0, 2), top = proven[0];
-    le.innerHTML = `<b>Es</b>FM proven ` + rays.map((r) => `${compassPoint(r.brg)} ${fmtMi(r.km)}`).join(", ") +
-      ` (${top.freq.toFixed(1)} ${top.call || top.program}${top.end === "tx" ? " from here, heard far off" : top.city ? " " + top.city : ""})` + muf;
+    const top = proven[0];
+    le.innerHTML = `<b>Es</b>FM proven (${top.freq.toFixed(1)} ${top.call || top.program}` +
+      `${top.end === "tx" ? " from here, heard far off" : top.city ? " " + top.city : ""})` + muf;
     le.classList.add("fm", "proven");
   } else if (st === "potential") {
     const top = pot[0];
-    le.innerHTML = `<b>Es</b>potential ${compassPoint(top.brg)} ${fmtMi(top.km)} (${top.band} path from your area, MUF ~${top.muf})` + muf;
+    le.innerHTML = `<b>Es</b>potential (${top.band} path from your area, MUF ~${top.muf})` + muf;
     le.classList.add(top.muf >= 88 ? "fm" : "pot");
   } else if (st === "possible") {
-    const rays = propRays("es").filter((r) => r.fm).slice(0, 2);
-    le.innerHTML = `<b>Es</b>FM possible ` + rays.map((r) => `${compassPoint(r.brg)} ~${fmtMi(r.km)}`).join(", ") + muf;
+    le.innerHTML = `<b>Es</b>FM possible` + muf;
   } else if (st === "below") {
-    const rays = propRays("es").slice(0, 1), best = Math.min(150, Math.max(...es.map((b) => b.muf)));
-    le.innerHTML = `<b>Es</b>below FM: ${rays.map((r) => compassPoint(r.brg)).join(", ")}, MUF ~${best} MHz here` + muf;
+    const best = Math.min(150, Math.max(...es.map((b) => b.muf)));
+    le.innerHTML = `<b>Es</b>below FM, MUF ~${best} MHz here` + muf;
   } else if (p.errors && p.errors.es && p.errors.spots) {
     le.innerHTML = "<b>Es</b>feeds unavailable";
   } else {
@@ -1247,6 +1354,8 @@ function onMessage(ev) {
       $("dbInfo").textContent = `Transmitter data: ${m.db.fmdx} from maps.fmdx.org, ${m.db.fcc} from the FCC`;
       buildModes(); buildGains(m.gains || []); S.rds = m.rds || {}; S.tx = m.tx; S.calib = m.calib;
       S.nearby = m.nearby; S.antenna = m.antenna; S.prop = m.prop; renderProp();
+      renderGainRange(m.fm_gain_range);
+      renderIdleScanConfig(m.idle_scan); renderIdleScanning(m.idle_scanning);
       S.log.clear(); for (const e of m.log) S.log.set(logKey(e), e);
       $("chat").innerHTML = ""; for (const c of m.chat) addChat(c);
       resize(); renderState(); renderRds(); renderTx(); renderLog(); renderHd(); renderAntenna();
@@ -1255,6 +1364,17 @@ function onMessage(ev) {
     case "hd": S.hd = m.hd; renderHd(); renderDist(); break;
     case "nearby": S.nearby = m; renderNearby(); break;
     case "antenna": S.antenna = m.antenna; renderAntenna(); drawRadar(); break;
+    case "fm_gain_range": renderGainRange(m); break;
+    case "idle_scan_config": renderIdleScanConfig(m); break;
+    case "idle_scan_progress":
+      renderIdleScanning(true);
+      $("idleScanProgress").textContent = `${m.done}/${m.total}: ${m.freq.toFixed(1)} MHz` +
+        (m.swept ? " (relearning gain)" : "");
+      break;
+    case "idle_scan_done":
+      renderIdleScanning(false);
+      toast(`Idle scan done: ${m.visited}/${m.total} channels`);
+      break;
     case "prop": S.prop = m; renderProp(); break;
     case "program": S.program = m.program; renderHd(); break;
     case "overrides": S.overrides = m.overrides; renderOverrides(); break;
@@ -1272,8 +1392,9 @@ function onMessage(ev) {
     case "log": S.log.clear(); for (const e of m.entries) S.log.set(logKey(e), e); renderLog(); break;
     case "listeners": $("listeners").textContent = `${m.n} listening`; break;
     case "chat": addChat(m); break;
+    case "stats": renderStats(m); break;
     case "auth":
-      if (m.ok) { S.admin = true; $("authDlg").close(); $("admin").hidden = false; $("adminBtn").hidden = true; renderState(); renderNearby(); renderLog(); toast("Signed in as admin"); }
+      if (m.ok) { S.admin = true; $("authDlg").close(); openAdminDlg(); renderState(); renderNearby(); renderLog(); toast("Signed in as admin"); }
       else $("authMsg").textContent = "That password didn't match.";
       break;
     case "optimize": {
@@ -1304,7 +1425,15 @@ function onMessage(ev) {
       break;
     }
     case "db": S.hello && (S.hello.db = m); $("dbInfo").textContent = `Transmitter data: ${m.fmdx} from maps.fmdx.org, ${m.fcc} from the FCC`; renderTx(); break;
-    case "error": toast(m.msg); break;
+    case "record_ready": {
+      recDone();
+      const a = document.createElement("a");
+      a.href = m.url; a.download = m.filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      toast("Recording ready — download starting");
+      break;
+    }
+    case "error": toast(m.msg); recDone(); break;
   }
 }
 
@@ -1316,7 +1445,7 @@ async function connect() {
     $("conn").textContent = "Connected"; $("conn").className = "pill on";
     send({ type: "hello", codec: S.codec, page_load: !S.helloSent });   // reconnects aren't page loads
     S.helloSent = true;
-    if (S.admin) S.admin = false, $("admin").hidden = true;   // re-auth after a reconnect
+    if (S.admin) S.admin = false, $("adminDlg").close();   // re-auth after a reconnect
   };
   ws.onmessage = onMessage;
   ws.onclose = () => {

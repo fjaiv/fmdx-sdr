@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FM DX SDR Recordings</title>
+<style>
+:root {
+  --bg: #f4f2ee;
+  --panel: #ffffff;
+  --panel-2: #ebe7e0;
+  --ink: #1d2224;
+  --ink-dim: #5b6368;
+  --rule: #d9d4cb;
+  --accent: #b5551f;
+  --accent-ink: #fff8f0;
+  --mono-ink: #3c4247;
+  --good: #3f7a52;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15181a;
+    --panel: #1d2124;
+    --panel-2: #23282b;
+    --ink: #eceae6;
+    --ink-dim: #9aa1a3;
+    --rule: #333a3d;
+    --accent: #e08a4c;
+    --accent-ink: #1a1310;
+    --mono-ink: #cfd4d6;
+    --good: #6fbf86;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15181a;
+  --panel: #1d2124;
+  --panel-2: #23282b;
+  --ink: #eceae6;
+  --ink-dim: #9aa1a3;
+  --rule: #333a3d;
+  --accent: #e08a4c;
+  --accent-ink: #1a1310;
+  --mono-ink: #cfd4d6;
+  --good: #6fbf86;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  margin: 0;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 2.5rem;
+  line-height: 1.5;
+}
+.wrap { max-width: 860px; margin: 0 auto; }
+h1, h2, h3 { font-family: 'Space Grotesk', system-ui, sans-serif; text-wrap: balance; margin: 0; }
+.mono { font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; }
+
+header.hero { margin-bottom: 2rem; }
+.eyebrow {
+  display: inline-block;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 0.2rem 0.5rem;
+  margin-bottom: 0.9rem;
+}
+h1 { font-size: clamp(1.8rem, 5vw, 2.4rem); font-weight: 650; letter-spacing: -0.01em; }
+.tagline { color: var(--ink-dim); font-size: 1.02rem; margin-top: 0.6rem; max-width: 48em; }
+
+a { color: var(--accent); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+a:hover { border-bottom-color: var(--accent); }
+a.backlink { font-size: 0.88rem; color: var(--ink-dim); border-bottom: none; }
+a.backlink:hover { color: var(--ink); }
+
+.list { display: flex; flex-direction: column; gap: 0.8rem; margin-top: 1.5rem; }
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 1rem 1.2rem;
+}
+.card .top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.card .freq { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 1.15rem; font-weight: 600; color: var(--ink); }
+.card .time { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 0.82rem; color: var(--ink-dim); white-space: nowrap; }
+.card .stations { margin-top: 0.35rem; font-size: 0.92rem; color: var(--good); }
+.card .stations .none { color: var(--ink-dim); }
+.card .files {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-top: 0.8rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+.filebtn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  background: var(--panel-2);
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  padding: 0.4rem 0.7rem;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.8rem;
+  color: var(--ink);
+  border-bottom: 1px solid var(--rule) !important;
+}
+.filebtn:hover { background: var(--accent); color: var(--accent-ink) !important; border-color: var(--accent) !important; }
+.filebtn .size { opacity: 0.7; font-size: 0.72rem; }
+
+audio { width: 100%; margin-top: 0.7rem; height: 32px; }
+
+.empty, .loading {
+  color: var(--ink-dim);
+  font-size: 0.95rem;
+  padding: 2.5rem 0;
+  text-align: center;
+  border: 1px dashed var(--rule);
+  border-radius: 10px;
+  margin-top: 1.5rem;
+}
+
+.note {
+  background: var(--panel-2);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  padding: 0.9rem 1.1rem;
+  font-size: 0.88rem;
+  color: var(--ink);
+  margin-top: 1.5rem;
+}
+.note b { color: var(--accent); }
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;650&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <span class="eyebrow">DX recordings</span>
+    <h1>Recorded catches</h1>
+    <p class="tagline">While nobody's tuned in, the idle band scan sweeps every channel on its own. Whenever it
+      logs a brand-new station, it keeps a recording of that dwell — the raw IQ, the demodulated audio, and the
+      raw RDS groups — so a surprising catch can be checked by ear or re-decoded later instead of just trusted.</p>
+    <a class="backlink" href="/">&larr; Back to the tuner</a>
+  </header>
+
+  <div id="loading" class="loading">Loading…</div>
+  <div id="empty" class="empty" hidden>No recordings yet. One gets saved here the next time the idle scan logs a brand-new station.</div>
+  <div id="list" class="list"></div>
+
+  <div class="note">
+    <b>.cf32</b> files are raw complex64 IQ samples at 240&nbsp;kHz, centered on the recorded channel — load them in
+    GQRX, SDR++, Inspectrum, or any tool that reads raw IQ. <b>.wav</b> is the demodulated stereo audio at the
+    same sample rate the live stream uses. <b>.json</b> has the raw RDS groups, the decoded RDS/HD state, and
+    which log entries this dwell produced.
+  </div>
+
+</div>
+<script>
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtSize(n) {
+  if (n == null) return "";
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + " MB";
+  if (n >= 1e3) return (n / 1e3).toFixed(0) + " KB";
+  return n + " B";
+}
+function stationLabel(e) {
+  return e.call || e.pi || "?";
+}
+
+async function load() {
+  const loading = document.getElementById("loading");
+  const empty = document.getElementById("empty");
+  const list = document.getElementById("list");
+  let data;
+  try {
+    const r = await fetch("/api/recordings");
+    data = await r.json();
+  } catch (e) {
+    loading.textContent = "Couldn't load recordings.";
+    return;
+  }
+  loading.hidden = true;
+  if (!data.length) { empty.hidden = false; return; }
+
+  for (const rec of data) {
+    const card = document.createElement("div");
+    card.className = "card";
+
+    const stations = (rec.new_entries || []).map(stationLabel).map(esc).join(", ") || '<span class="none">unidentified</span>';
+    const freq = rec.freq_mhz != null ? rec.freq_mhz.toFixed(1) + " MHz" : rec.stem;
+
+    let filesHtml = "";
+    for (const [ext, f] of Object.entries(rec.files || {})) {
+      const label = ext === "cf32" ? "IQ" : ext === "wav" ? "Audio" : "RDS/metadata";
+      filesHtml += `<a class="filebtn" href="/recordings/files/${encodeURIComponent(f.name)}" ${ext === "json" ? "" : "download"}>${label} <span class="size">${fmtSize(f.size)}</span></a>`;
+    }
+
+    card.innerHTML = `
+      <div class="top">
+        <span class="freq">${esc(freq)}</span>
+        <span class="time">${esc(rec.saved || "")}</span>
+      </div>
+      <div class="stations">${stations}</div>
+      ${rec.files && rec.files.wav ? `<audio controls preload="none" src="/recordings/files/${encodeURIComponent(rec.files.wav.name)}"></audio>` : ""}
+      <div class="files">${filesHtml}</div>
+    `;
+    list.appendChild(card);
+  }
+}
+load();
+</script>
+</body>
+</html>

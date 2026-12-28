@@ -11,6 +11,7 @@ from scipy import signal
 
 import dsp
 import hdcancel
+import sources
 
 CH_RATE = 240_000      # channel / MPX rate
 FM_BAND = (87.0e6, 108.0e6)   # broadcast FM: always WFM here
@@ -66,6 +67,8 @@ class Receiver(threading.Thread):
         self.ccc_on = False        # co-channel canceller (WFM): demodulate the weaker of two carriers
         self.ccc = None
         self.ccc_depth = 1.0
+        self.nr_on = bool(cfg.get("noise_reduction", True))   # adaptive de-hiss (WFM): see dsp.NoiseReducer
+        self.nr = None
         # HD-adjacent avoidance: an HD station 200 kHz away puts a digital sideband over half of this
         # channel (2-71 kHz to one side). When the spectrum shows one, filter to the clean half instead.
         self.hdadj_on = bool(cfg.get("hd_adjacent_filter", True))
@@ -75,6 +78,15 @@ class Receiver(threading.Thread):
         self.hdc = None            # hdcancel.SidebandCanceller: removes the sideband once locked to it
         self.hdc_prefer = True     # cancelling beats filtering here (see _hdc_choose)
         self.hdc_on = bool(cfg.get("hd_sideband_cancel", True))
+        # adaptive IF bandwidth (WFM): narrow from the chosen default when a first-adjacent-channel
+        # station is bleeding far enough into our own channel to actually hurt, the way a car radio's
+        # selectivity varies with conditions. See _adjacent_detect.
+        self.afilt_on = bool(cfg.get("adjacent_filter", False))
+        self.afilt = 0                      # 0: not narrowed, else the bw currently in effect
+        self._afilt_votes = 0
+        self._afilt_pending = None
+        self._afedge_own = None
+        self._afedge_prof = None
         self.sca = None            # SCA subcarrier being listened to (Hz), or None for the main programme
         self.scad = None
         self.hd = None             # hdradio.HDRadio, attached by the server when available
@@ -103,9 +115,11 @@ class Receiver(threading.Thread):
             "bw_choices": MODES[self.mode][1], "mono": self.force_mono,
             "gain": getattr(self.src, "gain", None), "fs": self.fs, "ppm": getattr(self.src, "ppm", None),
             "ccc": self.ccc_on, "ccc_ok": dsp.ccc_available(), "ccc_depth": self.ccc_depth, "sca": self.sca,
-            "hdadj": self.hdadj, "hdadj_on": self.hdadj_on,
+            "hdadj": self.hdadj, "hdadj_on": self.hdadj_on, "nr_on": self.nr_on,
+            "afilt_on": self.afilt_on, "afilt": self.afilt,
             "hdc": bool(self._cancelling()),
             "hdc_weak": bool(self.hdc and self.hdc.locked and getattr(self, "_hdc_decided", False) and not self.hdc_prefer),
+            "overflows": getattr(self.src, "overflows", 0),
         }
 
     def last_fft(self):
@@ -139,23 +153,38 @@ class Receiver(threading.Thread):
             self.stereo = dsp.WFMStereo(CH_RATE, AUDIO_RATE, blend=bool(self.cfg.get("stereo_blend", True)),
                                         blend_stereo_db=float(self.cfg.get("blend_stereo_db", 45)),
                                         blend_mono_db=float(self.cfg.get("blend_mono_db", 0)))
+            self.nr = dsp.NoiseReducer(AUDIO_RATE, on=self.nr_on,
+                                       full_db=float(self.cfg.get("nr_full_db", 45)),
+                                       floor_db=float(self.cfg.get("nr_floor_db", 0)),
+                                       min_cutoff=float(self.cfg.get("nr_min_cutoff_hz", 2500)),
+                                       max_cutoff=float(self.cfg.get("nr_max_cutoff_hz", 16000)))
             self.narrow = None
             self.ccc = None
-            if self.ccc_on and dsp.ccc_available():
-                # the canceller applies the Filter itself, ahead of cancelling (narrower = less noise)
+            if dsp.ccc_available():
+                # built whenever available, not just when engaged: its D/U estimate (see du_db) is
+                # cheap enough to run continuously and drives a live "another station is hiding here"
+                # indicator even with the canceller itself switched off; only substituted into the
+                # signal chain below when ccc_on actually wants the weaker carrier demodulated
                 self.ccc = dsp.CoChannelCanceller(CH_RATE, bw=self.bw if narrow else None)
                 self.ccc.depth = self.ccc_depth
-                self.iff = None
+                if self.ccc_on:
+                    self.iff = None     # the canceller applies the Filter itself, ahead of cancelling
         else:
             self.iff = None
             self.narrow = dsp.NarrowDemod(self.mode, self.bw, CH_RATE, AUDIO_RATE)
             self.stereo = None
+            self.nr = None
             self.ccc = None
 
     def _apply(self, cmd, kw):
         if cmd == "tune":
             f = float(kw["freq"])
             self.hdadj, self.adjf, self.hdc, self._hdadj_votes = 0, None, None, 0     # don't report the old station's state
+            self._afilt_votes, self._afilt_pending = 0, None
+            self._afedge_own, self._afedge_prof = None, None
+            if self.afilt:
+                self.bw, self.afilt = MODES["wfm"][0], 0    # a new station: stop assuming the old one's narrow decision
+                self._build_demod()
             if FM_BAND[0] <= f <= FM_BAND[1] and self.mode != "wfm":    # the FM band is WFM only
                 self.mode, self.bw = "wfm", MODES["wfm"][0]
                 self._build_demod()
@@ -189,6 +218,8 @@ class Receiver(threading.Thread):
             if bw is None or int(bw) not in choices:
                 bw = MODES[mode][0] if changed or self.bw not in choices else self.bw
             self.bw = int(bw)
+            if mode == "wfm":
+                self.afilt, self._afilt_votes, self._afilt_pending = 0, 0, None   # a manual choice: any previous narrow decision no longer applies
             self._build_demod()
             if changed:
                 self._retune_needed = True
@@ -200,6 +231,15 @@ class Receiver(threading.Thread):
             self.hdadj_on = bool(kw["on"])
             if not self.hdadj_on:
                 self.hdadj, self.adjf, self.hdc, self._hdadj_votes = 0, None, None, 0
+        elif cmd == "nr_on":
+            self.nr_on = bool(kw["on"])
+            if self.nr:
+                self.nr.on = self.nr_on
+        elif cmd == "afilt_on":
+            self.afilt_on = bool(kw["on"])
+            if not self.afilt_on and self.afilt:
+                self.bw, self.afilt = MODES["wfm"][0], 0
+                self._build_demod()
         elif cmd == "ccc":
             if kw.get("depth") is not None:
                 self.ccc_depth = min(1.25, max(0.0, float(kw["depth"])))
@@ -212,6 +252,8 @@ class Receiver(threading.Thread):
                 self._retune_needed = True      # a different station: fresh RDS and stereo state
         elif cmd == "gain":
             self.src.set_gain(kw["gain"])
+        elif cmd == "fft_every":
+            self.fft_every = max(1, int(kw["n"]))
         elif cmd == "ppm":
             if hasattr(self.src, "set_ppm"):
                 self.src.set_ppm(kw["ppm"])
@@ -224,6 +266,13 @@ class Receiver(threading.Thread):
         elif cmd == "capture":
             # the tuned channel at 240 kHz, before the co-channel canceller: for testing DSP offline
             self._cap = {"left": int(kw["seconds"] * CH_RATE), "chunks": [], "done": kw["done"]}
+        elif cmd == "cap_start":
+            # open-ended version of "capture" for a dwell of unknown length (the idle scan): runs
+            # until cap_stop, with a hard cap so a missed stop can't grow this without bound
+            self._cap = {"left": int(kw.get("max_seconds", 20) * CH_RATE), "chunks": [], "done": None}
+        elif cmd == "cap_stop":
+            cap, self._cap = self._cap, None
+            kw["done"](np.concatenate(cap["chunks"]) if cap and cap["chunks"] else np.empty(0, np.complex64))
         elif cmd == "stop":
             self.running = False
         self.cb["state"](self.state())
@@ -281,6 +330,71 @@ class Receiver(threading.Thread):
                     if self.hdc_on else None
             else:
                 self.adjf, self.hdc = None, None
+            self.cb["state"](self.state())
+
+    def _adjacent_detect(self, db):
+        """A first-adjacent-channel station's skirt can matter even while sitting well outside our
+        own channel, if it actually reaches in far enough -- measure that directly: how the
+        neighbor's power compares with our own channel's at a range of distances out from center,
+        through the edge of a full 200 kHz channel. Not how strong the neighbor looks at its own
+        center 200 kHz away, which reads the same (strong) regardless of whether any of that energy
+        actually gets here: a weak, DX-grade desired signal makes almost any real regional neighbor
+        look overwhelming that way, with nothing in the comparison able to say whether it reaches
+        in. This one does, by comparing each distance against what our own signal measures at that
+        same distance rather than against the neighbor's own peak -- confirmed live against three
+        real stations: 93.1/WUFL and 105.1/WMGC (should not narrow) both drop well *below* their own
+        level by 80-100 kHz out, while 92.3/WMXD (audibly needs ~150 kHz) *exceeds* its own level
+        there. Narrows to just inside the point the neighbor catches up; picks among the filter's
+        existing bw choices rather than a fixed ladder, so there's a usable step in between."""
+        if not self.afilt_on or self.mode != "wfm" or self.ccc_on:
+            self._afilt_votes, self._afilt_pending = 0, None
+            return
+        N = len(db); bin_hz = self.fs / N
+        i0 = int(round((self.freq - self.center) / bin_hz + N / 2))
+        nf = self.noise_floor(db)
+
+        def seg(lo, hi):
+            a, b = sorted((i0 + int(lo / bin_hz), i0 + int(hi / bin_hz)))
+            s = db[max(a, 0):min(b + 1, N)]
+            return float(np.mean(s)) - nf if len(s) else -99.0
+
+        # 80 kHz and in is still close enough to center that a loud, heavily-modulated passage spreads
+        # our own station's skirt out that far with no neighbor involved at all -- not a reliable place
+        # to look. 80-100 kHz, just inside a full 200 kHz channel's edge, is: a real signal that still
+        # reaches that far is big enough, and close enough, to actually matter.
+        offsets = (80_000, 90_000, 100_000)
+        own = seg(-40_000, 40_000)
+        prof = [max(seg(-k, -k + 10_000), seg(k - 10_000, k)) for k in offsets]
+        a = 0.15
+        # seed directly on the first sample after a reset rather than EMA-ing in from a sentinel:
+        # own and prof would otherwise climb together from the same degenerate starting point for
+        # about the same ~1s the narrow vote needs, and that shared transient can look like a
+        # crossing that isn't really there once both have actually settled
+        self._afedge_own = own if self._afedge_own is None else a * own + (1 - a) * self._afedge_own
+        self._afedge_prof = prof if self._afedge_prof is None else \
+            [a * v + (1 - a) * p for v, p in zip(prof, self._afedge_prof)]
+        # the nearest point the neighbor has caught up to (within 3 dB of) our own level -- past that
+        # its energy is no longer negligible next to ours, and narrowing to just inside it is worth
+        # the lost treble
+        knee = next((k for k, p in zip(offsets, self._afedge_prof) if p >= self._afedge_own - 3.0), None)
+        want_raw = 200_000 if knee is None else max(110_000, min(200_000, 2 * (knee - 10_000)))
+        if self._fft_count % 50 == 0:
+            print(f"afiltdebug: freq={self.freq/1e6:.1f} own={self._afedge_own:.1f} "
+                  f"prof={[round(v,1) for v in self._afedge_prof]} knee={knee} afilt={self.afilt}", flush=True)
+        choices = [c for c in MODES["wfm"][1] if 110_000 <= c <= 200_000]
+        want = min(choices, key=lambda c: abs(c - want_raw))
+        current = self.afilt or 200_000
+        if want == current:
+            self._afilt_votes, self._afilt_pending = 0, None
+            return
+        if want != self._afilt_pending:               # a fluctuating target shouldn't accumulate votes
+            self._afilt_pending, self._afilt_votes = want, 0
+        self._afilt_votes += 1
+        if self._afilt_votes >= (10 if want < current else 30):   # ~1 s / ~3 s
+            self._afilt_votes, self._afilt_pending = 0, None
+            self.afilt = 0 if want == 200_000 else want
+            self.bw = want
+            self._build_demod()
             self.cb["state"](self.state())
 
     def _cancelling(self):
@@ -356,11 +470,47 @@ class Receiver(threading.Thread):
         self._skip_blocks = 2          # let the tuner PLL settle
 
     def run(self):
+        reconnects = 0
+        while self.running:
+            try:
+                self._loop()
+                return
+            except Exception:
+                traceback.print_exc()
+                if not self.running:
+                    return
+                reconnects += 1
+                if reconnects > 10:
+                    self.cb["error"]("receiver thread crashed repeatedly: see server log")
+                    return
+                self.cb["error"](f"lost the SDR stream, reconnecting (attempt {reconnects})...")
+                if not self._reopen_source():
+                    self.cb["error"]("receiver thread crashed: could not reconnect to the SDR, see server log")
+                    return
+                self.cb["error"]("reconnected to the SDR")
+
+    def _reopen_source(self):
+        """The device dropped out from under us (USB stall, transient driver error). Close it,
+        wait a bit for it to come back, and reopen with the same tuning/gain/ppm as before."""
         try:
-            self._loop()
+            self.src.close()
         except Exception:
-            traceback.print_exc()
-            self.cb["error"]("receiver thread crashed: see server log")
+            pass
+        cfg = dict(self.cfg, ppm=self.src.ppm, gain=self.src.gain,
+                   start_center=self.center, tuner_bandwidth_hz=self.src.bandwidth)
+        for delay in (1, 2, 4, 8, 16):
+            if not self.running:
+                return False
+            time.sleep(delay)
+            try:
+                self.src = sources.make_source(cfg)
+                self.dec1.reset()
+                self._retune_needed = True
+                self._skip_blocks = 2          # let the tuner PLL settle
+                return True
+            except Exception:
+                traceback.print_exc()
+        return False
 
     def _loop(self):
         while self.running:
@@ -378,6 +528,8 @@ class Receiver(threading.Thread):
                 if self.stereo:
                     self.stereo.reset()
                     self.fmdemod.reset()
+                if self.nr:
+                    self.nr.reset()
                 if self.ccc:
                     self.ccc.reset()
                 if self.mode == "wfm":
@@ -415,6 +567,7 @@ class Receiver(threading.Thread):
                     self.fft_seq += 1
                     self._measure(db)
                     self._hdadj_detect(db)
+                    self._adjacent_detect(db)
                     self.cb["fft"](dsp.db_to_u8(db).tobytes())
                     nr = self.noise_rel()
                     self.cb["meter"]({"level": round(float(self.level_db), 1), "snr": round(float(self.snr_db), 1),
@@ -427,6 +580,13 @@ class Receiver(threading.Thread):
                                       "stereo_snr": round(float(self.stereo.stereo_snr), 1)
                                       if self.stereo and self.stereo.stereo_snr is not None else None,
                                       "du": round(float(self.ccc.du_db), 1) if self.ccc and self.ccc.du_db is not None else None,
+                                      # a moderate D/U alone doesn't prove a second station -- a multipath
+                                      # echo of the SAME transmitter looks just like this to the amplitude
+                                      # math, and engaging the canceller on one just thins out that same
+                                      # station rather than decoding anything new. It's only a hint; the
+                                      # confirmed "another station is really here" signal is server-side
+                                      # (comparing what actually decodes before/after engaging the canceller).
+                                      "multipath": bool(self.ccc and self.ccc.du_db is not None and 0 < self.ccc.du_db <= 20),
                                       "hdc_snr": round(float(self.hdc.snr_db), 1) if self.hdc and self.hdc.snr_db is not None else None})
 
             # channel
@@ -443,10 +603,14 @@ class Receiver(threading.Thread):
                 cap["left"] -= len(cap["chunks"][-1])
                 if cap["left"] <= 0:
                     self._cap = None
-                    cap["done"](np.concatenate(cap["chunks"]))
+                    if cap["done"] is not None:        # None: cap_start's safety cap, not a real finish
+                        cap["done"](np.concatenate(cap["chunks"]))
             if self.ccc is not None:
-                ch = self.ccc.process(ch)                # before the IF filter: it needs both carriers
-            if self.adjf is not None and self.mode == "wfm" and self.ccc is None:
+                if self.ccc_on:
+                    ch = self.ccc.process(ch)              # before the IF filter: it needs both carriers
+                else:
+                    self.ccc.measure(ch)                   # cheap: du_db only, for the live indicator
+            if self.adjf is not None and self.mode == "wfm" and not self.ccc_on:
                 if self.hdc is not None:
                     was = self.hdc.locked
                     ch = self.hdc.process(ch)               # sideband subtracted once locked (else passed through)
@@ -468,6 +632,8 @@ class Receiver(threading.Thread):
                 left, right = self.stereo.process(mpx, allow_stereo=not self.force_mono)
                 if self.scad is not None and self.mode == "wfm":
                     left = right = self.scad.process(mpx)
+                if self.nr is not None:
+                    left, right = self.nr.process(left, right, self.stereo.stereo_snr)
             else:
                 a = self.narrow.process(ch)
                 left = right = a

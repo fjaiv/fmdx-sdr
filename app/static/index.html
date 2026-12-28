@@ -35,6 +35,7 @@
   <button id="layoutBtn" class="ghost" type="button" title="Switch between the compact (phone) and full layout"></button>
   <span id="lockstate" class="pill" hidden>Tuning locked</span>
   <button id="adminBtn" class="ghost" hidden>Admin</button>
+  <a id="recordingsLink" class="ghost button" href="/recordings" title="Recordings the idle scan saved of new catches">Recordings</a>
   <a id="aboutLink" class="ghost button" href="/about" title="About this receiver: hardware, software, credits">About</a>
 </header>
 
@@ -65,7 +66,7 @@
       </div>
       <div class="ann">
         <span id="annSt" class="stind" title="Stereo: the arcs show how much stereo is mixed in (it blends towards mono as the signal gets noisy, to cut hiss)"><i></i><i></i><i></i><i></i><i></i>STEREO<i></i><i></i><i></i><i></i><i></i></span><span id="annTp">TP</span><span id="annTa">TA</span>
-        <span id="annMs">MUSIC</span><span id="annRds">RDS</span><span id="annHd">HD</span><span id="annSca" title="SCA subcarrier detected">SCA</span>
+        <span id="annMs">MUSIC</span><span id="annRds">RDS</span><span id="annHd">HD</span><span id="annSca" title="SCA subcarrier detected">SCA</span><span id="annCci" title="Turning on the co-channel canceller might pull out a second, weaker station here">CCI</span>
       </div>
     </div>
 
@@ -122,11 +123,15 @@
 
     <div class="group modes" role="group" aria-label="Mode" id="modes"></div>
     <label>Filter <select id="bw"></select></label>
-    <label class="check"><input type="checkbox" id="mono"> Force mono</label>
     <label id="scaLabel" title="SCA: extra programmes on subcarriers (reading services, background music, data). Changes the audio for every listener." hidden>Audio <select id="sca">
       <option value="">Main</option><option value="67000">SCA 67 kHz</option><option value="92000">SCA 92 kHz</option></select></label>
-    <label class="check" id="hdadjLabel" title="When an HD station 200 kHz away puts its digital sideband over half of this channel, use only the clean half. Clearer, but more distorted. Changes the audio for every listener."><input type="checkbox" id="hdadjOn"> HD-adj filter</label>
-    <label class="check" id="cccLabel" title="Co-channel canceller: removes the strongest station on this channel so the weaker one underneath can be heard and its RDS decoded. Works when the two are roughly 3 to 20 dB apart; changes the audio for every listener."><input type="checkbox" id="ccc"> Co-channel canceller</label>
+    <div class="chiprow" role="group" aria-label="Audio processing">
+      <button type="button" id="mono" class="chip" aria-pressed="false" title="Force mono: locks the output to mono, killing stereo hiss on a noisy station regardless of signal quality. Changes the audio for every listener.">MONO</button>
+      <button type="button" id="hdadjOn" class="chip" aria-pressed="false" hidden title="HD-adj filter: when an HD station 200 kHz away puts its digital sideband over half of this channel, use only the clean half. Clearer, but more distorted. Changes the audio for every listener.">HD-ADJ</button>
+      <button type="button" id="nr" class="chip" aria-pressed="false" hidden title="Noise reduction: rolls off the treble as the signal weakens, since FM hiss is concentrated there. Widens back out on a strong signal. Changes the audio for every listener.">NR</button>
+      <button type="button" id="afilt" class="chip" aria-pressed="false" hidden title="Adaptive filter: narrows the channel bandwidth when a station on the next channel over is strong enough to bleed in, widening back out once it clears (watch the Filter dropdown for the width in effect). Changes the audio for every listener.">AFILT</button>
+      <button type="button" id="ccc" class="chip" aria-pressed="false" hidden title="Co-channel canceller: removes the strongest station on this channel so the weaker one underneath can be heard and its RDS decoded. Works when the two are roughly 3 to 20 dB apart; changes the audio for every listener.">CCC</button>
+    </div>
     <label id="cccDepthLabel" title="How much of the strong station to remove. 100% removes it completely; lower leaves some of it mixed in with the weaker one. Above 100% over-subtracts, which can help if its strength is underestimated." hidden>Strength <input type="range" id="cccDepth" min="0" max="125" step="5" value="100"> <span id="cccDepthVal">100%</span></label>
     <div class="gainctl">
       <label title="RF gain: changes the tuner for every listener">Gain <select id="gain"></select></label>
@@ -208,34 +213,6 @@
     </section>
 
     <aside class="side">
-      <section id="admin" class="adminbox" hidden>
-        <h2>Admin</h2>
-        <div class="adminrow">
-          <button id="scanBtn">Scan the band</button>
-          <button id="lockBtn">Lock tuning</button>
-        </div>
-        <div class="adminrow">
-          <button id="dbBtn" class="ghost">Refresh transmitter data</button>
-          <button id="clearBtn" class="ghost danger">Clear log</button>
-        </div>
-        <p id="dbInfo" class="muted small"></p>
-        <form id="antForm" class="calrow">
-          <span class="small">Antenna heading</span>
-          <input id="antIn" type="number" min="0" max="359" step="1" placeholder="deg" aria-label="Antenna heading in degrees">
-          <button>Set</button><button id="antClear" type="button" class="ghost">Unknown</button>
-        </form>
-        <div class="calrow">
-          <span id="calInfo" class="small">Frequency correction: not calibrated yet</span>
-          <button id="calBtn" class="ghost">Calibrate now</button>
-        </div>
-        <form id="ovForm" class="ovform">
-          <span class="small">False PI: <b id="ovWhat">tune a station first</b> really belongs to</span>
-          <div class="adminrow"><input id="ovCall" placeholder="Call, e.g. WRVF" maxlength="10" aria-label="Real call sign">
-            <button id="ovSet">Set</button><button id="ovClear" type="button" class="ghost">Clear</button></div>
-          <ul id="ovList" class="ovlist small"></ul>
-        </form>
-      </section>
-
       <section class="chatbox" id="chatbox">
         <h2>Chat</h2>
         <div id="chat" class="chat" aria-live="polite"></div>
@@ -256,6 +233,74 @@
     <p id="authMsg" class="muted small"></p>
     <div class="adminrow"><button value="cancel" class="ghost">Cancel</button><button id="authGo" value="ok" class="primary">Sign in</button></div>
   </form>
+</dialog>
+
+<dialog id="adminDlg" class="adminbox admindlg">
+  <div class="adminrow admindlg-head">
+    <h2>Admin</h2>
+    <div class="admintabs">
+      <button type="button" id="adminTabControls" class="ghost tabon">Controls</button>
+      <button type="button" id="adminTabStats" class="ghost">Stats</button>
+    </div>
+    <form method="dialog"><button class="ghost" aria-label="Close">&times;</button></form>
+  </div>
+
+  <div id="adminPaneControls">
+    <div class="adminrow">
+      <button id="scanBtn">Scan the band</button>
+      <button id="lockBtn">Lock tuning</button>
+    </div>
+    <div class="adminrow">
+      <button id="dbBtn" class="ghost">Refresh transmitter data</button>
+      <button id="clearBtn" class="ghost danger">Clear log</button>
+    </div>
+    <p id="dbInfo" class="muted small"></p>
+    <div class="calrow">
+      <span class="small">Record this channel: IQ + audio + RDS, zipped and downloaded to you</span>
+      <input id="recSecs" type="number" min="2" max="120" step="1" value="20" style="width:4.5em" aria-label="Recording length in seconds">s
+      <button id="recBtn" class="ghost">Record</button>
+    </div>
+    <form id="antForm" class="calrow">
+      <span class="small">Antenna heading</span>
+      <input id="antIn" type="number" min="0" max="359" step="1" placeholder="deg" aria-label="Antenna heading in degrees">
+      <button>Set</button><button id="antClear" type="button" class="ghost">Unknown</button>
+    </form>
+    <div class="calrow">
+      <span id="calInfo" class="small">Frequency correction: not calibrated yet</span>
+      <button id="calBtn" class="ghost">Calibrate now</button>
+    </div>
+    <form id="gainRangeForm" class="calrow" title="The gain optimizer's sweep, restricted to this range inside the broadcast FM band only (elsewhere, e.g. the calibration carrier, it still sweeps its full range).">
+      <span class="small">Optimizer gain range (FM band)</span>
+      <input id="gainMin" type="number" min="0" max="60" step="0.1" style="width:4.5em" aria-label="Minimum gain in dB">&ndash;
+      <input id="gainMax" type="number" min="0" max="60" step="0.1" style="width:4.5em" aria-label="Maximum gain in dB">dB
+      <button>Set</button>
+    </form>
+    <div class="calrow" title="Runs the same overnight/idle-time band sweep on demand, even while you're connected, so you can watch it work.">
+      <span class="small">Idle/standby scan</span>
+      <span id="idleScanProgress" class="muted small"></span>
+      <button id="idleScanRun" class="ghost">Run now</button>
+      <button id="idleScanStop" class="ghost danger" hidden>Stop</button>
+    </div>
+    <form id="idleScanForm" class="calrow">
+      <label class="small"><input id="idleEnabled" type="checkbox"> Auto-run when idle</label>
+      <input id="idleMinutes" type="number" min="0" max="1440" step="1" style="width:4em" aria-label="Idle minutes before it starts">min idle,
+      <input id="idleDwell" type="number" min="0.5" max="120" step="0.5" style="width:4.5em" aria-label="Dwell seconds per channel">&ndash;
+      <input id="idleMaxDwell" type="number" min="0.5" max="300" step="0.5" style="width:4.5em" aria-label="Max dwell seconds per channel">s/ch,
+      <label class="small"><input id="idleRecordNew" type="checkbox"> record new catches</label>
+      <button>Set</button><button id="idleScanDefaults" type="button" class="ghost">Restore defaults</button>
+    </form>
+    <form id="ovForm" class="ovform">
+      <span class="small">False PI: <b id="ovWhat">tune a station first</b> really belongs to</span>
+      <div class="adminrow"><input id="ovCall" placeholder="Call, e.g. WRVF" maxlength="10" aria-label="Real call sign">
+        <button id="ovSet">Set</button><button id="ovClear" type="button" class="ghost">Clear</button></div>
+      <ul id="ovList" class="ovlist small"></ul>
+    </form>
+  </div>
+
+  <div id="adminPaneStats" hidden>
+    <div class="adminrow"><button id="statsRefresh" class="ghost">Refresh</button><span id="statsAge" class="muted small"></span></div>
+    <div id="statsBody" class="statsbody small"></div>
+  </div>
 </dialog>
 
 <div id="toast" class="toast" role="status" hidden></div>

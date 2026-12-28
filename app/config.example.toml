@@ -32,6 +32,18 @@ hd_sideband_cancel = true         # ...and decode and subtract that sideband onc
 stereo_blend = true
 blend_stereo_db = 45              # full stereo at or above (about 28 dB CNR)
 blend_mono_db = 0                 # full mono at or below: 0 keeps a little stereo even on weak signals
+# Noise reduction: roll off the treble as the signal weakens (FM hiss rises with frequency), using
+# the same noise estimate stereo blend does. Widens back to the full audio band on a strong signal.
+noise_reduction = true
+nr_full_db = 45                   # full bandwidth (16 kHz) at or above
+nr_floor_db = 0                   # most reduced (2.5 kHz) at or below
+nr_min_cutoff_hz = 2500
+nr_max_cutoff_hz = 16000
+# Adaptive filter: narrow the channel bandwidth (down to 150, then 110 kHz) when a station on the
+# next channel over (+-200 kHz) is strong enough to bleed in, widening back out once it clears --
+# the same kind of variable selectivity a car radio uses. Off by default: the detector is new and
+# still being tuned against real stations, and a false narrow audibly rolls off treble for no reason.
+adjacent_filter = false
 # RTL-SDR (R820T) spur: strong stations below the sampled window fold back mirrored about
 # centre + spur_axis_hz. Tuning picks a centre that keeps those mirrors off the channel. 0 = off
 # (the default unless device is an rtlsdr -- other tuners don't have this particular spur).
@@ -39,6 +51,12 @@ blend_mono_db = 0                 # full mono at or below: 0 keeps a little ster
 # Re-run the gain optimizer when someone opens the page, unless it ran within this many minutes.
 # 0 = on every page load, -1 = never (the Optimize button still works).
 optimize_on_load_minutes = 30
+# The optimizer's sweep, restricted to this range inside the broadcast FM band only -- elsewhere
+# (e.g. the calibration carrier) it still sweeps its full range, which can genuinely need much
+# higher gain. Narrower means fewer steps, so a faster optimize; tune to what this receiver and
+# antenna's real FM stations need. Live-editable from the admin panel, which persists the change.
+fm_gain_min = 7.7
+fm_gain_max = 28.0
 # Extra SoapySDR device settings, e.g. bias tee on an RTL-SDR Blog V3/V4:
 # settings = { biastee = "true" }
 
@@ -85,6 +103,20 @@ enabled = true
 idle_minutes = 5            # wait this long after the last listener leaves
 dwell_s = 5                 # time on each channel
 max_dwell_s = 10            # ...longer while RDS or HD is still half-decoded
+# Whenever the idle scan logs a brand-new station, save IQ (.cf32), audio (.wav), and the raw RDS
+# groups + decoded state (.json) for that dwell to data/recordings/, so a surprising catch can be
+# checked by ear or re-decoded later instead of just trusted. Off entries aren't recorded.
+record_new = true
+
+[recordings]
+# Disk budget for data/recordings/ (the idle scan's saved catches, browsable at /recordings). The
+# oldest recordings are deleted first, whichever limit is hit. Defaults are modest since this runs
+# on everything from a Raspberry Pi SD card to a VPS -- raise them if you have disk to spare.
+max_total_mb = 512           # delete the oldest once the folder passes this
+min_free_mb = 500            # ...or whenever saving one would leave less than this much disk free
+# An admin's manual "Record" button (IQ + audio + RDS, zipped and sent straight to them, never kept
+# on the server) is capped at this many seconds, and also checks min_free_mb before it starts.
+manual_max_seconds = 120
 
 [calibration]
 # Frequency (ppm) correction, measured against a carrier with an exact frequency (here: NWS 162.450).
@@ -111,6 +143,22 @@ domain = ""                 # identifies this receiver to FMLIST (your site's na
 tropo_min_km = 400          # 2 m APRS paths shorter than this are everyday line of sight, not tropo
 tropo_near_km = 250         # and a path must pass this close to count for here
 tropo_local_min_km = 150    # shorter paths count too ("local") when one end is within proven_mi of here
+
+[fmlist]
+# Automatically submits a reception report to FMLIST's "special log" (fi_inslog.php -- tropo / Es /
+# meteor scatter, not ordinary nearby reception) for any RDS-confirmed catch past min_distance_mi,
+# whether found by the idle scanner or by someone tuning live. Logs straight into your own FMLIST
+# account (email/password below), classifying Tropo vs Es by distance alone: up to tropo_max_mi is
+# Tropo, past it is Es. FMLIST has no field to mark a report as unattended/automated -- consider a
+# second FMLIST location dedicated to this receiver rather than your everyday manual one. Off by
+# default: needs your own FMLIST login and OM ID.
+enabled = false
+om_id = ""                  # your FMLIST OM ID (from your FMLIST account)
+email = ""                   # your FMLIST login email
+password = ""                # your FMLIST login password
+min_distance_mi = 0          # 0: reuse propagation.proven_mi above
+tropo_max_mi = 600           # past this distance, classify as Es instead of Tropo
+relog_hours = 24             # don't resubmit the same station more often than this
 
 [antenna]
 # Directional antenna. Its heading is set in the admin box, or posted by a mast sensor:

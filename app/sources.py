@@ -76,13 +76,20 @@ class SoapySource:
     def read(self, n):
         out = []
         got = 0
+        timeouts = 0
         while got < n:
             sr = self.dev.readStream(self.stream, [self.buf], min(self.chunk, n - got), timeoutUs=1_000_000)
             if sr.ret > 0:
+                timeouts = 0
                 out.append(self.buf[:sr.ret].copy())
                 got += sr.ret
             elif sr.ret == -4:  # overflow: samples were lost (we fell behind); keep going, but count it
                 self.overflows = getattr(self, "overflows", 0) + 1
+                continue
+            elif sr.ret == -1:  # timeout: a brief USB stall, not necessarily fatal; give it a few seconds
+                timeouts += 1
+                if timeouts > 5:
+                    raise IOError(f"readStream error {sr.ret} (no samples for {timeouts} seconds)")
                 continue
             elif sr.ret < 0:
                 raise IOError(f"readStream error {sr.ret}")

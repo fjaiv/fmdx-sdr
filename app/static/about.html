@@ -328,14 +328,17 @@ footer {
     <h2>Built for this receiver</h2>
     <p style="color:var(--ink-dim);font-size:0.92rem;margin:0 0 1rem;">Everything below was written from scratch for this project — the part that makes it a DXing tool and not just a tuner:</p>
     <div class="card-grid">
-      <div class="card"><div class="who"><div class="name">Co-channel canceller</div><div class="role">Separates two FM carriers sharing one channel. From the mixed signal's amplitude, the angle between the two carriers' phases is known exactly but not its sign; a 4-state Viterbi decoder picks the sign sequence that keeps both stations' phases smoothly varying (FM is band-limited, noise isn't). Recovers the weaker station's audio and RDS when the two are roughly 3–20 dB apart, with a live-measured D/U readout.</div></div></div>
+      <div class="card"><div class="who"><div class="name">Co-channel canceller</div><div class="role">Separates two FM carriers sharing one channel. From the mixed signal's amplitude, the angle between the two carriers' phases is known exactly but not its sign; a 4-state Viterbi decoder picks the sign sequence that keeps both stations' phases smoothly varying (FM is band-limited, noise isn't). Recovers the weaker station's audio and RDS when the two are roughly 3–20 dB apart, with a live-measured D/U readout and a passive CCI indicator that lights up on a promising channel before the canceller is even turned on.</div></div></div>
+      <div class="card"><div class="who"><div class="name">Adaptive IF-bandwidth filter</div><div class="role">Rather than guess from how strong a neighboring station looks at its own center frequency, this measures how far its energy actually reaches toward the tuned channel — at a few fixed offsets near the edge of a full 200 kHz channel — against the tuned station's own level at the same distance out. Narrows only once that reach is real, to just inside where it catches up, and widens back out once it clears.</div></div></div>
       <div class="card"><div class="who"><div class="name">HD-adjacent cancelling</div><div class="role">When a station 200 kHz away is broadcasting in HD, its digital sideband can cover half the channel you're tuned to. This decodes that neighbor's sideband and subtracts it from the mix, falling back to filtering to the clean half until the cancellation locks.</div></div></div>
       <div class="card"><div class="who"><div class="name">Propagation radar</div><div class="role">Cross-references live tropo (vhf.dxview.org long APRS paths), sporadic-E (FMLIST's log ticker, DXHeat cluster spots), and a physics-based skip-distance model (foEs needed for a given path length, at an assumed 110 km layer height) to show, as compass directions, where VHF is actually open right now — and estimates the North American MUF the way DXMaps does.</div></div></div>
-      <div class="card"><div class="who"><div class="name">Idle band scan</div><div class="role">While nobody's listening, the receiver sweeps the whole band on its own, dwelling longer on channels where RDS or HD is half-decoded, and logs whatever it identifies. Drops everything and returns to the last listener's frequency the moment someone connects.</div></div></div>
+      <div class="card"><div class="who"><div class="name">Idle band scan</div><div class="role">While nobody's listening, the receiver sweeps the whole band on its own, dwelling longer on channels where RDS or HD is half-decoded and trying the co-channel canceller on ones it might pull a second station out of, then logs whatever it identifies and optionally records it. Drops everything and returns to the last listener's frequency the moment someone connects. Also runnable on demand, with its timing fully configurable, from the admin panel.</div></div></div>
       <div class="card"><div class="who"><div class="name">Self-calibration</div><div class="role">Periodically retunes to NWS weather radio (162.45 MHz, an exactly-known frequency) to measure and correct the tuner's PPM drift — only when idle, and overridden if it's gone too long without checking.</div></div></div>
+      <div class="card"><div class="who"><div class="name">Gain optimizer</div><div class="role">Steps the RF gain through its range on the tuned channel and keeps whichever setting gives the best live-measured signal-to-noise ratio — the same meter the S-meter reads, not a guess from signal level alone, so it doesn't mistake an overloaded front end for a strong signal.</div></div></div>
       <div class="card"><div class="who"><div class="name">PI-confirmed DX log</div><div class="role">A station is only logged once its RDS PI code has been received three times, cutting the false hits a single noisy decode would otherwise produce. Transmitter ID, distance and bearing come from cross-referencing maps.fmdx.org and the FCC FM Query.</div></div></div>
       <div class="card"><div class="who"><div class="name">Shared-tuner etiquette</div><div class="role">Built for one radio with many simultaneous listeners: a live listener count, chat, a tuning lock, an admin band-scan mode, and spur-aware tuning that keeps the RTL-SDR's own mirror images off the channel you're trying to hear.</div></div></div>
       <div class="card"><div class="who"><div class="name">Stereo blend</div><div class="role">Fades toward mono as the signal gets noisy — continuously, from an estimated L−R audio SNR, not a hard squelch — so a weak station gets quieter hiss instead of a harsh stereo/mono switch. Thresholds (full stereo at/above, full mono at/below) are both tunable.</div></div></div>
+      <div class="card"><div class="who"><div class="name">Noise reduction</div><div class="role">Rolls off the treble as the signal weakens, from the same noise estimate stereo blend uses — FM hiss is concentrated at high frequencies, so this removes most of the perceived static with the least effect on intelligibility. Widens back to the full audio band the moment the signal is clean.</div></div></div>
       <div class="card"><div class="who"><div class="name">SCA subcarrier reception</div><div class="role">Detects and decodes the 67 kHz and 92 kHz subcarriers some stations carry alongside their main program — reading services, background music, data — and lets any listener switch their own audio to one, independent of what others are hearing.</div></div></div>
       <div class="card"><div class="who"><div class="name">Spectrum &amp; waterfall</div><div class="role">A live FFT display you click or scroll to tune anywhere the SDR reaches, in WFM, NFM, AM, USB or LSB — not limited to the broadcast band it starts on.</div></div></div>
       <div class="card"><div class="who"><div class="name">HD Radio info panel</div><div class="role">Station data and every data service a tuned HD station is carrying, including the traffic and weather-radar maps iHeart-style stations broadcast (TTN and HERE formats), rendered on an OpenStreetMap base once that data arrives.</div></div></div>
@@ -361,11 +364,14 @@ footer {
       nrsc5 from source (so it behaves the same regardless of what your distro happens to package) and installs
       everything else — Python, NumPy/SciPy, build tools — from your distro's own package manager where it can.
     </p>
-    <a class="btn" href="https://github.com/fjaiv/fmdx-sdr">Get it on GitHub</a>
+    <a class="btn" href="/static/downloads/fmdx-sdr-installer.tar.gz" download>Download fmdx-sdr-installer.tar.gz <span class="size">190&nbsp;KB</span></a>
     <p style="color:var(--ink-dim);font-size:0.88rem;margin:0.6rem 0 0;">To use it, on the Linux machine with your RTL-SDR or Airspy:</p>
-    <pre class="codeblock"><span class="c"># clone &amp; install — needs root to install packages and a systemd service</span>
-git clone https://github.com/fjaiv/fmdx-sdr.git
-cd fmdx-sdr
+    <pre class="codeblock"><span class="c"># download &amp; extract</span>
+curl -LO https://fmdx.fja4.com/static/downloads/fmdx-sdr-installer.tar.gz
+tar xzf fmdx-sdr-installer.tar.gz
+cd fmdx-sdr-installer
+
+<span class="c"># build &amp; install — needs root to install packages and a systemd service</span>
 sudo ./install.sh</pre>
     <ul class="steps">
       <li>Installs everything under <code>/opt/fmdx-sdr</code>, running as its own unprivileged <code>fmdx</code> system user — nothing runs as root afterward.</li>
@@ -388,7 +394,7 @@ sudo ./install.sh</pre>
       redsea, nrsc5, and opus are cross-compiled from the exact same upstream source, not a repackaging of someone
       else's prebuilt SDR bundle. It bundles its own portable Python, so nothing else needs to be installed first.
     </p>
-    <p style="color:var(--ink-dim);font-size:0.88rem;margin:0 0 0.6rem;">No prebuilt installer is published here — see <code>windows/BUILD.md</code> in the repo to build one.</p>
+    <a class="btn" href="/static/downloads/fmdx-sdr-installer.exe" download>Download fmdx-sdr-installer.exe <span class="size">44&nbsp;MB</span></a>
     <ul class="steps">
       <li>Run the installer and click through it (it'll ask to elevate — it installs to Program Files and registers
         itself as a normal uninstallable app). At the end it offers to launch first-time setup right away.</li>

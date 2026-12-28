@@ -1,6 +1,7 @@
 """RDS via redsea: a subprocess fed raw 16-bit MPX, emitting one JSON object per group.
 The process is restarted on every retune so no state leaks between stations."""
 import json
+import logging
 import queue
 import shutil
 import subprocess
@@ -8,6 +9,8 @@ import threading
 import time
 
 import numpy as np
+
+log = logging.getLogger("rds")
 
 
 class RDSState:
@@ -17,6 +20,8 @@ class RDSState:
         self.reset()
 
     def reset(self):
+        log.info("ridebug: reset() pi=%s pi_hits=%s t=%.3f",
+                 getattr(self, "pi", None), getattr(self, "pi_hits", None), time.monotonic())
         self.pi = None
         self.pi_hits = 0
         self.ps = ""
@@ -67,16 +72,26 @@ class RDSState:
             pi = pi.upper().replace("0X", "")
             if pi == self.pi:
                 self.pi_hits += 1
+            elif self.pi is None or self.pi_hits < 3:
+                # a different PI, and we don't yet have a solid lock: switch to it
+                self.pi, self.pi_hits = pi, 1
+                self.ps = self.partial_ps = self.rt = self.partial_rt = ""
+                self.af = []
+                self.callsign = None
+                self.ps_history, self.rt_history, self.rtplus, self.eon = [], [], {}, {}
+                self.long_ps = self.ptyn = self.ert = ""
+                self.pin = None
             else:
-                # a different PI: require it to repeat before replacing a solid one
-                if self.pi is None or self.pi_hits < 3:
-                    self.pi, self.pi_hits = pi, 1
-                    self.ps = self.partial_ps = self.rt = self.partial_rt = ""
-                    self.af = []
-                    self.callsign = None
-                    self.ps_history, self.rt_history, self.rtplus, self.eon = [], [], {}, {}
-                    self.long_ps = self.ptyn = self.ert = ""
-                    self.pin = None
+                # a stray group for some other station while solidly locked onto this one (e.g. a
+                # co-channel/adjacent-channel bleed-through getting the odd group through with a
+                # clean CRC): don't replace the lock, and don't let its PS/RT/AF/etc. below mix into
+                # what we've already decoded for the real station -- that's how a few stray groups
+                # used to leave garbage entries (e.g. in the AF list) that never got cleared out
+                log.info("ridebug: update() got pi=%s -> self.pi=%s pi_hits=%s confirmed=%s t=%.3f (stray, ignored)",
+                         pi, self.pi, self.pi_hits, self.pi_hits >= 3, time.monotonic())
+                return False
+            log.info("ridebug: update() got pi=%s -> self.pi=%s pi_hits=%s confirmed=%s t=%.3f",
+                     pi, self.pi, self.pi_hits, self.pi_hits >= 3, time.monotonic())
         if "ps" in g:
             self.ps = g["ps"]
             _remember(self.ps_history, g["ps"], 12)

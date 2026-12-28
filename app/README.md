@@ -10,7 +10,13 @@ SoapySDR device) feeds a browser UI with:
 - HD Radio details: station data, data services, and the traffic and weather-radar maps iHeart-style stations send (TTN and HERE formats), drawn on an OpenStreetMap base. RDS details include TMC traffic messages. Both panels appear once that data has been received on the tuned frequency.
 - HD-adjacent cancelling: when an HD station 200 kHz away covers half the channel with its digital sideband, the sideband is decoded and subtracted (falling back to filtering to the clean half until it locks). Shown as "HD-adj cancelled/filtered".
 - SCA subcarriers (67 and 92 kHz) are detected and can be listened to. Stereo blends toward mono as the signal gets noisy.
-- A co-channel canceller (WFM). It removes the strongest station on a channel so the weaker one underneath can be heard and its RDS decoded. It works when the two are roughly 3–20 dB apart, and shows the measured D/U.
+- A co-channel canceller (WFM). It removes the strongest station on a channel so the weaker one underneath can be heard and its RDS decoded. It works when the two are roughly 3–20 dB apart, shows the measured D/U, and flags candidate channels for it with a live CCI indicator even before it's turned on.
+- An adaptive IF-bandwidth filter (WFM). Continuously compares the tuned channel's own level against a neighbor channel's reach into it; narrows (110–200 kHz, in the filter's existing steps) only once that reach is real, and widens back out once it clears.
+- A propagation radar: live tropo and sporadic-E paths (vhf.dxview.org, FMLIST, the DXHeat DX cluster) as color-coded compass rays with hover detail, plus an estimated North American MUF.
+- An idle band scan: sweeps the whole band when nobody's listening, dwelling longer on promising channels and trying the co-channel canceller on the ones it might help. Runnable on demand and configurable (dwell times, whether to record new catches) from the admin panel.
+- Self-calibration: periodically retunes to NWS weather radio, an exactly-known frequency, to measure and correct the tuner's PPM drift, only while idle.
+- A gain optimizer: steps the RF gain through its range and keeps whichever gives the best live-measured SNR on the tuned channel.
+- Noise reduction: rolls off the treble as the signal weakens (FM hiss is mostly treble), widening back out once the signal is clean.
 - A waterfall and spectrum you can click or scroll to tune anywhere the SDR reaches, in WFM, NFM, AM, USB or LSB.
 - Shared-tuner etiquette: a listener count, chat, a tuning lock and an admin sign-in.
 
