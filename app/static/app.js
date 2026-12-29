@@ -1162,12 +1162,15 @@ function renderProp() {
     lt.title = "No tropo paths from your area, and no long paths passing near you";
   }
   else {
-    // the radar canvas itself already carries each direction and distance (color-coded, with a
-    // hover tooltip per ray) -- this line is just the headline state, not a second copy of that list
+    // the radar canvas itself already carries each individual direction and distance (color-coded,
+    // with a hover tooltip per ray) -- this line is just the headline state, not a second copy of
+    // that list. It does keep the farthest reach, though: "local" can still mean real paths out to
+    // 150-200+ mi (semi-local DX range), and leaving that number out made it read as "nothing much".
     const enh = propRays("tropo", "enhanced"), loc = propRays("tropo", "local");
+    const reach = (rs) => fmtMi(Math.max(...rs.map((r) => r.km)));
     lt.innerHTML = enh.length
-      ? `<b>TROPO</b>enhanced` + (loc.length ? ` \u00b7 local too` : "")
-      : `<b>TROPO</b>local paths`;
+      ? `<b>TROPO</b>enhanced, to ${reach(enh)}` + (loc.length ? ` \u00b7 local too` : "")
+      : `<b>TROPO</b>local, to ${reach(loc)}`;
     lt.title = "Enhanced: 2 m APRS paths of 400+ km passing near you (both ends count). Local: 150+ km paths with an end " +
       `within ${p.proven_mi || 100} mi of you, toward the far end.\n` +
       tro.map((b) => `${b.kind === "local" ? "local" : "enhanced"} ${b.label}: ${fmtMi(b.path_km)} path, ${compassPoint(b.brg)} ${fmtMi(b.km)}`).join("\n");
