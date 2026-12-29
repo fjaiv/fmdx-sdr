@@ -703,7 +703,7 @@ class Hub:
             if self._busy():
                 c.send_json({"type": "error", "msg": "The tuner's already busy with something else."})
                 return
-            self.idle_task = asyncio.create_task(self.idle_scan())
+            self.idle_task = asyncio.create_task(self.idle_scan(manual=True))
         elif a == "idle_scan_stop":
             if self.idle_task:
                 self.idle_task.cancel()
@@ -1092,7 +1092,7 @@ class Hub:
         self._idle_rec_finish(f, new_here)
         return after
 
-    async def idle_scan(self):
+    async def idle_scan(self, manual=False):
         band = BANDS.get(self.cfg["dx"]["band"], BANDS["na"])
         freqs = [round(band["start"] + i * band["step"], 3)
                  for i in range(int(round((band["stop"] - band["start"]) / band["step"])) + 1)]
@@ -1109,18 +1109,22 @@ class Hub:
         # watching, not a new listener, and used to abort the scan right back out every time
         known_ips = self.idle_known_ips = {c.ip for c in self.clients}
         log.info("idle scan: starting a pass of %d channels", len(freqs))
+        # a manual run was explicitly asked for right now; defer to an overdue calibration only for
+        # the automatic, nobody-home pass (calibration_loop() will still get its own turn afterward --
+        # it just checks every 30s and tolerates being overdue up to max_overdue_hours)
+        yield_to_calib = (lambda: False) if manual else self._calibration_due
         try:
             # plain WFM reception: no canceller or subcarrier, the full channel
             self.rx.submit("ccc", on=False)
             self.rx.submit("mode", mode="wfm", bw=200_000)
             for f in freqs:
-                if ({c.ip for c in self.clients} - known_ips) or self._calibration_due():
+                if ({c.ip for c in self.clients} - known_ips) or yield_to_calib():
                     break
                 self.rx.submit("tune", freq=f * 1e6)
                 swept = await self._idle_gain(f)
                 self.broadcast_json({"type": "idle_scan_progress", "freq": f, "done": visited,
                                      "total": len(freqs), "swept": bool(swept)})
-                if ({c.ip for c in self.clients} - known_ips) or self._calibration_due():
+                if ({c.ip for c in self.clients} - known_ips) or yield_to_calib():
                     break
                 seen = await self._idle_dwell(f, dwell, longest, known_ips, seen)
                 # a moderate D/U here doesn't prove a second station -- a multipath echo of the same
@@ -1130,7 +1134,7 @@ class Hub:
                 # out the same one it already logged above
                 ccc = self.rx.ccc
                 if ccc is not None and ccc.du_db is not None and 0 < ccc.du_db <= 20 \
-                        and not ({c.ip for c in self.clients} - known_ips) and not self._calibration_due():
+                        and not ({c.ip for c in self.clients} - known_ips) and not yield_to_calib():
                     self.rx.submit("ccc", on=True)
                     await self._fft_frames(4)      # let the canceller lock onto the weaker carrier
                     seen = await self._idle_dwell(f, min(dwell, 4.0), min(longest, 8.0), known_ips, seen)
