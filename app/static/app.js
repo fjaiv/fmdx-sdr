@@ -14,11 +14,13 @@ let ws = null;
 
 // ------------------------------------------------------------- helpers
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
-function toast(msg, ms = 3500) {
+function toast(msg, ms = 3500, keep = true) {
   const t = $("toast"); t.textContent = msg; t.hidden = false;
   clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
-  // every toast also lands in the notifications dropdown, kept only for this page load (no
-  // localStorage): a toast is easy to miss, this is somewhere to check back
+  if (!keep) return;
+  // every other toast also lands in the notifications dropdown, kept only for this page load (no
+  // localStorage): a toast is easy to miss, this is somewhere to check back. The gain optimizer's
+  // result is excluded -- it's run often enough while tuning that it'd just be noise in there
   S.notifications.unshift({ msg, t: Date.now() });
   S.notifications.length = Math.min(S.notifications.length, 50);
   if ($("notifPanel").hidden) { S.notifUnseen++; renderNotifBadge(); }
@@ -1457,7 +1459,7 @@ function onMessage(ev) {
     case "optimize_done":
       $("scanBanner").hidden = true;
       toast(m.error ? `Gain optimizer failed (${m.error}); gain left at ${m.gain}`
-        : `Gain set to ${m.gain} dB: the most it can use without overloading` + (m.reason ? ` (${m.reason})` : ""), 8000);
+        : `Gain set to ${m.gain} dB: the most it can use without overloading` + (m.reason ? ` (${m.reason})` : ""), 8000, false);
       break;
     case "scan": { const b = $("scanBanner"); b.hidden = false; b.textContent = `Scanning: ${m.freq.toFixed(1)} MHz`; break; }
     case "scan_done": {
