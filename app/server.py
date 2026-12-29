@@ -547,6 +547,8 @@ class Hub:
                                       bearing=entry.get("bearing"), pi=entry.get("pi"), ps=entry.get("ps"))
         if ok:
             self.db.mark_fmlist_logged(entry["rowid"])
+            self.broadcast_json({"type": "fmlist_logged", "call": entry.get("call"), "freq_khz": entry["freq_khz"],
+                                 "dist_km": entry["dist_km"], "propa": self.fmlist.classify(entry["dist_km"])})
 
     # ---------- client commands ----------
     def _range_msg(self):

@@ -1390,6 +1390,9 @@ function onMessage(ev) {
       break;
     }
     case "log": S.log.clear(); for (const e of m.entries) S.log.set(logKey(e), e); renderLog(); break;
+    case "fmlist_logged":
+      toast(`FMLIST: logged ${m.call || "station"} (${(m.freq_khz / 1000).toFixed(1)}, ${Math.round(m.dist_km)} km) as ${m.propa}`);
+      break;
     case "listeners": $("listeners").textContent = `${m.n} listening`; break;
     case "chat": addChat(m); break;
     case "stats": renderStats(m); break;
