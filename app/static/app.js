@@ -8,6 +8,7 @@ const S = {
   log: new Map(), sessionStart: Date.now() / 1000, admin: false, codec: "pcm",
   specAvg: null, lastFft: null, hd: null, program: null, overrides: [],
   showSpec: true, showWf: true,
+  notifications: [], notifUnseen: 0,
 };
 let ws = null;
 
@@ -16,7 +17,42 @@ function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj))
 function toast(msg, ms = 3500) {
   const t = $("toast"); t.textContent = msg; t.hidden = false;
   clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), ms);
+  // every toast also lands in the notifications dropdown, kept only for this page load (no
+  // localStorage): a toast is easy to miss, this is somewhere to check back
+  S.notifications.unshift({ msg, t: Date.now() });
+  S.notifications.length = Math.min(S.notifications.length, 50);
+  if ($("notifPanel").hidden) { S.notifUnseen++; renderNotifBadge(); }
+  else renderNotifList();
 }
+function renderNotifBadge() {
+  const n = $("notifCount");
+  n.hidden = !S.notifUnseen;
+  n.textContent = S.notifUnseen > 99 ? "99+" : S.notifUnseen;
+}
+function renderNotifList() {
+  const list = $("notifList"); list.innerHTML = "";
+  for (const n of S.notifications) {
+    const row = document.createElement("div"); row.className = "notifrow";
+    const time = document.createElement("span"); time.className = "notiftime";
+    time.textContent = new Date(n.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const msg = document.createElement("span"); msg.className = "notifmsg"; msg.textContent = n.msg;
+    row.append(time, msg); list.appendChild(row);
+  }
+  $("notifEmpty").hidden = S.notifications.length > 0;
+}
+$("notifBtn").onclick = (e) => {
+  e.stopPropagation();
+  const opening = $("notifPanel").hidden;
+  $("notifPanel").hidden = !opening;
+  $("notifBtn").setAttribute("aria-expanded", opening);
+  if (opening) { renderNotifList(); S.notifUnseen = 0; renderNotifBadge(); }
+};
+$("notifClear").onclick = (e) => { e.stopPropagation(); S.notifications = []; renderNotifList(); };
+document.addEventListener("click", (e) => {
+  if (!$("notifPanel").hidden && e.target !== $("notifBtn") && !$("notifPanel").contains(e.target)) {
+    $("notifPanel").hidden = true; $("notifBtn").setAttribute("aria-expanded", "false");
+  }
+});
 function fmtMHz(hz, dp = 3) { return (hz / 1e6).toFixed(dp); }
 function segFreq(hz) {
   const s = (hz / 1e6).toFixed(3);

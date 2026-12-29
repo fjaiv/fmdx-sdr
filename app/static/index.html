@@ -34,6 +34,14 @@
   <span id="listeners" class="muted"></span>
   <button id="layoutBtn" class="ghost" type="button" title="Switch between the compact (phone) and full layout"></button>
   <span id="lockstate" class="pill" hidden>Tuning locked</span>
+  <div class="notifwrap">
+    <button id="notifBtn" class="ghost" type="button" title="Notifications this session" aria-haspopup="true" aria-expanded="false">&#128276;<span id="notifCount" class="notifcount" hidden>0</span></button>
+    <div id="notifPanel" class="notifpanel" hidden>
+      <div class="notifhead"><b>Notifications</b><span class="muted small">this session</span><span class="spacer"></span><button id="notifClear" class="ghost" type="button">Clear</button></div>
+      <div id="notifList" class="notiflist"></div>
+      <p id="notifEmpty" class="empty small">Nothing yet this session.</p>
+    </div>
+  </div>
   <button id="adminBtn" class="ghost" hidden>Admin</button>
   <a id="recordingsLink" class="ghost button" href="/recordings" title="Recordings the idle scan saved of new catches">Recordings</a>
   <a id="aboutLink" class="ghost button" href="/about" title="About this receiver: hardware, software, credits">About</a>
