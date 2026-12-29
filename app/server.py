@@ -192,6 +192,7 @@ class Hub:
         self.scan_task = None
         self.scan_state = None
         self.idle_task = None           # background band scan while nobody is connected
+        self.idle_known_ips = None      # IPs tolerated during the current pass (see idle_scan())
         self.idle_since = time.monotonic()
         self._rec_buf = None            # {"audio": [...], "groups": [...]} while any recording (idle-scan or manual) is active
         self._manual_rec_busy = False
@@ -1066,7 +1067,7 @@ class Hub:
                 pass
             self.idle_task = None
 
-    async def _idle_dwell(self, f, dwell, longest, known_clients, seen):
+    async def _idle_dwell(self, f, dwell, longest, known_ips, seen):
         """One listen at the currently tuned frequency: run RDS/HD decode until something settles or
         time runs out, log anything new, and return the updated 'seen' set of (freq, pi, call) triples.
         Shared by idle_scan()'s normal pass and its canceller-on recovery pass over the same channel."""
@@ -1075,7 +1076,7 @@ class Hub:
         t0 = time.monotonic()
         while True:
             await asyncio.sleep(0.25)
-            if self.clients - known_clients:
+            if {c.ip for c in self.clients} - known_ips:
                 break
             t = time.monotonic() - t0
             if t < dwell:
@@ -1101,25 +1102,27 @@ class Hub:
         seen = set(before)
         visited = 0
         # a manual trigger can come from a client that's already connected (an admin watching it run);
-        # tolerate their continued presence, but still abort the moment anyone else (or they, again,
-        # from a second tab) connects fresh -- same as the automatic, nobody-home case, where this is
-        # simply everyone
-        known_clients = set(self.clients)
+        # tolerate their continued presence, but still abort the moment anyone genuinely new shows up
+        # -- same as the automatic, nobody-home case, where that's simply everyone. Tracked by IP
+        # rather than by Client object: a dropped/reconnected websocket (a laptop sleeping, a flaky
+        # wifi hop, the browser backgrounding the tab) is a new Client with the same admin still
+        # watching, not a new listener, and used to abort the scan right back out every time
+        known_ips = self.idle_known_ips = {c.ip for c in self.clients}
         log.info("idle scan: starting a pass of %d channels", len(freqs))
         try:
             # plain WFM reception: no canceller or subcarrier, the full channel
             self.rx.submit("ccc", on=False)
             self.rx.submit("mode", mode="wfm", bw=200_000)
             for f in freqs:
-                if (self.clients - known_clients) or self._calibration_due():
+                if ({c.ip for c in self.clients} - known_ips) or self._calibration_due():
                     break
                 self.rx.submit("tune", freq=f * 1e6)
                 swept = await self._idle_gain(f)
                 self.broadcast_json({"type": "idle_scan_progress", "freq": f, "done": visited,
                                      "total": len(freqs), "swept": bool(swept)})
-                if (self.clients - known_clients) or self._calibration_due():
+                if ({c.ip for c in self.clients} - known_ips) or self._calibration_due():
                     break
-                seen = await self._idle_dwell(f, dwell, longest, known_clients, seen)
+                seen = await self._idle_dwell(f, dwell, longest, known_ips, seen)
                 # a moderate D/U here doesn't prove a second station -- a multipath echo of the same
                 # transmitter reads the same way -- so just give the canceller a short dwell of its own
                 # on any channel worth a look; the log-entry diff in _idle_dwell is what actually tells
@@ -1127,13 +1130,14 @@ class Hub:
                 # out the same one it already logged above
                 ccc = self.rx.ccc
                 if ccc is not None and ccc.du_db is not None and 0 < ccc.du_db <= 20 \
-                        and not (self.clients - known_clients) and not self._calibration_due():
+                        and not ({c.ip for c in self.clients} - known_ips) and not self._calibration_due():
                     self.rx.submit("ccc", on=True)
                     await self._fft_frames(4)      # let the canceller lock onto the weaker carrier
-                    seen = await self._idle_dwell(f, min(dwell, 4.0), min(longest, 8.0), known_clients, seen)
+                    seen = await self._idle_dwell(f, min(dwell, 4.0), min(longest, 8.0), known_ips, seen)
                     self.rx.submit("ccc", on=False)
                 visited += 1
         finally:
+            self.idle_known_ips = None
             self._idle_rec_finish(None, [])        # drain any capture left running if we broke out early
             self.broadcast_json({"type": "idle_scan_done", "visited": visited, "total": len(freqs)})
             self.rx.submit("mode", mode=home["mode"], bw=home["bw"])
@@ -1475,7 +1479,10 @@ async def ws_handler(request):
     await ws.prepare(request)
     c = Client(ws, request.headers.get("X-Forwarded-For", request.remote))
     hub.clients.add(c)
-    if hub._idle_scanning():                      # someone's here: stop sweeping and put the tuner back
+    # someone genuinely new: stop sweeping and put the tuner back. A reconnect from an IP the scan
+    # already knows about (the admin who started it, dropped and rejoined) doesn't count -- idle_scan()
+    # itself tolerates that; cancelling here too would otherwise kill the scan on every such reconnect
+    if hub._idle_scanning() and c.ip not in (hub.idle_known_ips or ()):
         hub.idle_task.cancel()
     hub.broadcast_json({"type": "listeners", "n": len(hub.clients)})
 
